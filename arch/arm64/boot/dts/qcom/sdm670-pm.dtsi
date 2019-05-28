@@ -21,20 +21,18 @@
 				reg = <0>;
 				label = "l3-wfi";
 				qcom,psci-mode = <0x1>;
-				qcom,latency-us = <600>;
-				qcom,ss-power = <420>;
-				qcom,energy-overhead = <4254140>;
-				qcom,time-overhead = <1260>;
+				qcom,entry-latency-us = <600>;
+				qcom,exit-latency-us = <1260>;
+				qcom,min-residency-us = <1860>;
 			};
 
 			qcom,pm-cluster-level@1 { /* D4, D3 is not supported */
 				reg = <1>;
 				label = "l3-pc";
 				qcom,psci-mode = <0x4>;
-				qcom,latency-us = <3048>;
-				qcom,ss-power = <329>;
-				qcom,energy-overhead = <6189829>;
-				qcom,time-overhead = <5800>;
+				qcom,entry-latency-us = <3048>;
+				qcom,exit-latency-us = <5800>;
+				qcom,min-residency-us = <8848>;
 				qcom,min-child-idx = <3>;
 				qcom,is-reset;
 			};
@@ -43,10 +41,9 @@
 				reg = <2>;
 				label = "cx-off";
 				qcom,psci-mode = <0x224>;
-				qcom,latency-us = <4562>;
-				qcom,ss-power = <290>;
-				qcom,energy-overhead = <6989829>;
-				qcom,time-overhead = <8200>;
+				qcom,entry-latency-us = <4562>;
+				qcom,exit-latency-us = <8200>;
+				qcom,min-residency-us = <12762>;
 				qcom,min-child-idx = <3>;
 				qcom,is-reset;
 				qcom,notify-rpm;
@@ -56,10 +53,9 @@
 				reg = <3>;
 				label = "llcc-off";
 				qcom,psci-mode = <0xC24>;
-				qcom,latency-us = <6562>;
-				qcom,ss-power = <165>;
-				qcom,energy-overhead = <7000029>;
-				qcom,time-overhead = <9825>;
+				qcom,entry-latency-us = <6562>;
+				qcom,exit-latency-us = <9825>;
+				qcom,min-residency-us = <16387>;
 				qcom,min-child-idx = <3>;
 				qcom,is-reset;
 				qcom,notify-rpm;
@@ -80,30 +76,27 @@
 					reg = <0>;
 					label = "wfi";
 					qcom,psci-cpu-mode = <0x1>;
-					qcom,latency-us = <60>;
-					qcom,ss-power = <383>;
-					qcom,energy-overhead = <64140>;
-					qcom,time-overhead = <121>;
+					qcom,entry-latency-us = <60>;
+					qcom,exit-latency-us = <121>;
+					qcom,min-residency-us = <181>;
 				};
 
 				qcom,pm-cpu-level@1 { /* C2D */
 					reg = <1>;
 					label = "ret";
 					qcom,psci-cpu-mode = <0x2>;
-					qcom,latency-us = <282>;
-					qcom,ss-power = <370>;
-					qcom,energy-overhead = <238600>;
-					qcom,time-overhead = <559>;
+					qcom,entry-latency-us = <282>;
+					qcom,exit-latency-us = <559>;
+					qcom,min-residency-us = <841>;
 				};
 
 				qcom,pm-cpu-level@2 {  /* C3 */
 					reg = <2>;
 					label = "pc";
 					qcom,psci-cpu-mode = <0x3>;
-					qcom,latency-us = <901>;
-					qcom,ss-power = <364>;
-					qcom,energy-overhead = <579285>;
-					qcom,time-overhead = <1450>;
+					qcom,entry-latency-us = <901>;
+					qcom,exit-latency-us = <1450>;
+					qcom,min-residency-us = <2351>;
 					qcom,is-reset;
 					qcom,use-broadcast-timer;
 				};
@@ -112,10 +105,9 @@
 					reg = <3>;
 					label = "rail-pc";
 					qcom,psci-cpu-mode = <0x4>;
-					qcom,latency-us = <915>;
-					qcom,ss-power = <353>;
-					qcom,energy-overhead = <666292>;
-					qcom,time-overhead = <1617>;
+					qcom,entry-latency-us = <915>;
+					qcom,exit-latency-us = <1617>;
+					qcom,min-residency-us = <2532>;
 					qcom,is-reset;
 					qcom,use-broadcast-timer;
 				};
@@ -135,30 +127,27 @@
 					reg = <0>;
 					label = "wfi";
 					qcom,psci-cpu-mode = <0x1>;
-					qcom,latency-us = <66>;
-					qcom,ss-power = <427>;
-					qcom,energy-overhead = <68410>;
-					qcom,time-overhead = <121>;
+					qcom,entry-latency-us = <66>;
+					qcom,exit-latency-us = <121>;
+					qcom,min-residency-us = <187>;
 				};
 
 				qcom,pm-cpu-level@1 { /* C2D */
 					reg = <1>;
 					label = "ret";
 					qcom,psci-cpu-mode = <0x2>;
-					qcom,latency-us = <282>;
-					qcom,ss-power = <388>;
-					qcom,energy-overhead = <281755>;
-					qcom,time-overhead = <553>;
+					qcom,entry-latency-us = <282>;
+					qcom,exit-latency-us = <553>;
+					qcom,min-residency-us = <835>;
 				};
 
 				qcom,pm-cpu-level@2 {  /* C3 */
 					reg = <2>;
 					label = "pc";
 					qcom,psci-cpu-mode = <0x3>;
-					qcom,latency-us = <1244>;
-					qcom,ss-power = <373>;
-					qcom,energy-overhead = <795006>;
-					qcom,time-overhead = <1767>;
+					qcom,entry-latency-us = <1244>;
+					qcom,exit-latency-us = <1767>;
+					qcom,min-residency-us = <3011>;
 					qcom,is-reset;
 					qcom,use-broadcast-timer;
 				};
@@ -167,10 +156,9 @@
 					reg = <3>;
 					label = "rail-pc";
 					qcom,psci-cpu-mode = <0x4>;
-					qcom,latency-us = <1854>;
-					qcom,ss-power = <359>;
-					qcom,energy-overhead = <1068095>;
-					qcom,time-overhead = <2380>;
+					qcom,entry-latency-us = <1854>;
+					qcom,exit-latency-us = <2380>;
+					qcom,min-residency-us = <4234>;
 					qcom,is-reset;
 					qcom,use-broadcast-timer;
 				};
