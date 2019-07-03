@@ -4,6 +4,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/slab.h>
 #include <soc/qcom/subsystem_notif.h>
 #include <soc/qcom/service-notifier.h>
@@ -97,6 +98,8 @@ static struct service_info service_data[AUDIO_NOTIFIER_MAX_SERVICES]
 		.nb = NULL
 	} }
 };
+
+static bool audio_notif_drv_registered;
 
 /* Master list of all audio notifier clients */
 struct list_head   client_list;
@@ -534,6 +537,11 @@ int audio_notifier_register(char *client_name, int domain,
 	int ret;
 	struct client_data *client_data;
 
+	if (!audio_notif_drv_registered && of_machine_is_compatible("qcom,sdm670")) {
+		pr_err("%s: driver is not ready. Deferring...\n", __func__);
+		return -EPROBE_DEFER;
+	}
+
 	if (client_name == NULL) {
 		pr_err("%s: client_name is NULL\n", __func__);
 		ret = -EINVAL;
@@ -601,7 +609,7 @@ static int __init audio_notifier_late_init(void)
 	mutex_lock(&notifier_mutex);
 	if (!audio_notifer_is_service_enabled(AUDIO_NOTIFIER_PDR_SERVICE))
 		audio_notifer_reg_all_clients();
-
+	audio_notif_drv_registered = true;
 	mutex_unlock(&notifier_mutex);
 	return 0;
 }
