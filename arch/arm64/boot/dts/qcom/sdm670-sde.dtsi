@@ -147,11 +147,16 @@
 		qcom,sde-vbif-qos-nrt-remap = <3 3 3 3 3 3 3 3>;
 
 		qcom,sde-danger-lut = <0x0000000f 0x0000ffff 0x00000000
-			0x00000000>;
+			0x00000000 0x0000ffff>;
 		qcom,sde-safe-lut-linear =
 			<4 0xfff8>,
 			<0 0xfff0>;
 		qcom,sde-safe-lut-macrotile =
+			<10 0xfe00>,
+			<11 0xfc00>,
+			<12 0xf800>,
+			<0 0xf000>;
+		qcom,sde-safe-lut-macrotile-qseed =
 			<10 0xfe00>,
 			<11 0xfc00>,
 			<12 0xf800>,
@@ -180,6 +185,13 @@
 			<13 0x00002233 0x44556677>,
 			<14 0x00012233 0x44556677>,
 			<0 0x00112233 0x44556677>;
+		qcom,sde-qos-lut-macrotile-qseed =
+			<10 0x00000003 0x66777777>,
+			<11 0x00000033 0x66777777>,
+			<12 0x00000233 0x66777777>,
+			<13 0x00002233 0x66777777>,
+			<14 0x00012233 0x66777777>,
+			<0 0x00112233 0x66777777>;
 		qcom,sde-qos-lut-nrt =
 			<0 0x00000000 0x00000000>;
 		qcom,sde-qos-lut-cwb =
