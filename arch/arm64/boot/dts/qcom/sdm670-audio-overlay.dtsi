@@ -264,8 +264,10 @@
 		status = "disabled";
 		compatible = "qcom,audio-ref-clk";
 		#clock-cells = <1>;
-		qcom,lpass-mclk-id = <0x116>;
-		qcom,codec-mclk-clk-freq = <11289600>;
+		qcom,codec-ext-clk-src = <AUDIO_LPASS_MCLK>;
+		qcom,use-pinctrl = <1>;
+		qcom,codec-lpass-clk-id = <0x116>;
+		qcom,codec-lpass-ext-clk-freq = <11289600>;
 		qcom,audio-ref-clk-gpio = <&lpi_tlmm 19 0>;
 		pinctrl-names = "sleep", "active";
 		pinctrl-0 = <&lpi_mclk0_sleep>;
@@ -275,12 +277,15 @@
 	clock_audio: audio_ext_clk {
 		status = "disabled";
 		compatible = "qcom,audio-ref-clk";
+		qcom,codec-ext-clk-src = <AUDIO_PMI_CLK>;
+		qcom,use-pinctrl = <1>;
+		pmic-clock-names = "pm660_div_clk1";
 		pinctrl-names = "active", "sleep";
 		pinctrl-0 = <&tasha_mclk_default>;
 		pinctrl-1 = <&tasha_mclk_default>;
 		qcom,audio-ref-clk-gpio = <&pm660_gpios 3 0>;
 		clock-names = "osr_clk";
-		clocks = <&pm660_div_clk>;
+		clocks = <&pm660_div_clk 1>;
 		qcom,node_has_rpm_clock;
 		#clock-cells = <1>;
 	};
@@ -288,6 +293,7 @@
 	clock_audio_lnbb: audio_ext_clk_lnbb {
 		status = "disabled";
 		compatible = "qcom,audio-ref-clk";
+		qcom,codec-ext-clk-src = <AUDIO_PMIC_LNBB_CLK>;
 		clock-names = "osr_clk";
 		clocks = <&clock_rpmh RPMH_LN_BB_CLK2>;
 		qcom,node_has_rpm_clock;
@@ -362,7 +368,7 @@
 			qcom,cdc-micbias1-mv = <1800>;
 
 			clock-names = "aqt_clk";
-			clocks = <&clock_audio_lnbb AUDIO_PMIC_LNBB_CLK>;
+			clocks = <&clock_audio_lnbb 0>;
 		};
 	};
 };
@@ -381,8 +387,8 @@
 		qcom,wcd-rst-gpio-node = <&wcd_rst_gpio>;
 
 		clock-names = "wcd_clk", "wcd_native_clk";
-		clocks = <&clock_audio AUDIO_PMI_CLK>,
-			 <&clock_audio_native AUDIO_LPASS_MCLK>;
+		clocks = <&clock_audio 0>,
+			 <&clock_audio_native 0>;
 
 		cdc-vdd-mic-bias-supply = <&pm660l_bob>;
 		qcom,cdc-vdd-mic-bias-voltage = <3312000 3312000>;
@@ -415,7 +421,7 @@
 		qcom,wcd-rst-gpio-node = <&wcd_rst_gpio>;
 
 		clock-names = "wcd_clk";
-		clocks = <&clock_audio_lnbb AUDIO_PMIC_LNBB_CLK>;
+		clocks = <&clock_audio_lnbb 0>;
 
 		cdc-vdd-mic-bias-supply = <&pm660l_bob>;
 		qcom,cdc-vdd-mic-bias-voltage = <3312000 3312000>;
