@@ -429,6 +429,22 @@
 		method = "smc";
 	};
 
+	clocks {
+		xo_board: xo-board {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <38400000>;
+			clock-output-names = "xo_board";
+		};
+
+		sleep_clk: sleep-clk {
+			compatible = "fixed-clock";
+			clock-frequency = <32000>;
+			clock-output-names = "chip_sleep_clk";
+			#clock-cells = <0>;
+		};
+	};
+
 	soc: soc { };
 
 	vendor: vendor {
@@ -1031,17 +1047,12 @@
 		mbox-names = "aop";
 	};
 
-	clock_rpmh: qcom,rpmhclk {
-		compatible = "qcom,rpmh-clk-sdm670";
-		#clock-cells = <1>;
-		mboxes = <&apps_rsc 0>;
-		mbox-names = "apps";
-	};
-
 	clock_gcc: qcom,gcc@100000 {
 		compatible = "qcom,gcc-sdm670", "syscon";
 		reg = <0x100000 0x1f0000>;
 		reg-names = "cc_base";
+		clocks = <&clock_rpmh RPMH_CXO_CLK>;
+		clock-names = "xo";
 		vdd_cx-supply = <&pm660l_s3_level>;
 		vdd_cx_ao-supply = <&pm660l_s3_level_ao>;
 		#clock-cells = <1>;
@@ -1061,6 +1072,8 @@
 		compatible = "qcom,cam_cc-sdm670", "syscon";
 		reg = <0xad00000 0x10000>;
 		reg-names = "cc_base";
+		clocks = <&clock_rpmh RPMH_CXO_CLK>;
+		clock-names = "xo";
 		vdd_cx-supply = <&pm660l_s3_level>;
 		vdd_mx-supply = <&pm660l_s1_level>;
 		#clock-cells = <1>;
@@ -1799,6 +1812,11 @@
 				<SLEEP_TCS     3>,
 				<WAKE_TCS      3>,
 				<CONTROL_TCS   1>;
+
+		clock_rpmh: qcom,rpmhclk {
+			compatible = "qcom,sdm670-rpmh-clk";
+			#clock-cells = <1>;
+		};
 
 		system_pm {
 			compatible = "qcom,system-pm";
