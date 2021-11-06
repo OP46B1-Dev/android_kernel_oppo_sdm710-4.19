@@ -2,6 +2,8 @@
 /*
  * Copyright (c) 2017-2018, The Linux Foundation. All rights reserved.
  */
+#include <dt-bindings/regulator/qcom,rpmh-regulator-levels.h>
+
 &soc {
 
 	pil_gpu: qcom,kgsl-hyp {
