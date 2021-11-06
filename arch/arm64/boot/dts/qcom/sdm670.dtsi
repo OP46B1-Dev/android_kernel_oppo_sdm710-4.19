@@ -1799,6 +1799,10 @@
 				<SLEEP_TCS     3>,
 				<WAKE_TCS      3>,
 				<CONTROL_TCS   1>;
+
+		system_pm {
+			compatible = "qcom,system-pm";
+		};
 	};
 
 	disp_rsc: rsc@af20000 {
@@ -1813,11 +1817,11 @@
 				<WAKE_TCS    1>,
 				<ACTIVE_TCS  0>,
 				<CONTROL_TCS 1>;
-	};
 
-	system_pm {
-		compatible = "qcom,system-pm";
-		mboxes = <&apps_rsc 0>;
+		sde_rsc_rpmh {
+			compatible = "qcom,sde-rsc-rpmh";
+			cell-index = <0>;
+		};
 	};
 
 	dcc: dcc_v2@10a2000 {
