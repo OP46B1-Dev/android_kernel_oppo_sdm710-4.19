@@ -344,6 +344,10 @@ static struct msm_soc_info cpu_of_id[] = {
 	/* SDM845 ID */
 	[321] = {MSM_CPU_SDM845, "SDM845"},
 
+	/* SDM670/SDM710 IDs */
+	[336] = {MSM_CPU_SDM670, "SDM670"},
+	[360] = {MSM_CPU_SDM710, "SDM710"},
+
 	/* sm8150 ID */
 	[339] = {MSM_CPU_SM8150, "SM8150"},
 
@@ -1548,6 +1552,14 @@ static void * __init setup_dummy_socinfo(void)
 	} else if (early_machine_is_sdm660()) {
 		dummy_socinfo.id = 317;
 		strlcpy(dummy_socinfo.build_id, "sdm660 - ",
+		sizeof(dummy_socinfo.build_id));
+	} else if (early_machine_is_sdm710()) {
+		dummy_socinfo.id = 360;
+		strlcpy(dummy_socinfo.build_id, "sdm710 - ",
+		sizeof(dummy_socinfo.build_id));
+	} else if (early_machine_is_sdm670()) {
+		dummy_socinfo.id = 336;
+		strlcpy(dummy_socinfo.build_id, "sdm670 - ",
 		sizeof(dummy_socinfo.build_id));
 	} else if (early_machine_is_sdm845()) {
 		dummy_socinfo.id = 321;
