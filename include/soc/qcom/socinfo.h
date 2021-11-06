@@ -151,6 +151,10 @@ enum socinfo_parttype {
 	of_flat_dt_is_compatible(of_get_flat_dt_root(), "qcom,sdmmagpie")
 #define early_machine_is_sdm660()	\
 	of_flat_dt_is_compatible(of_get_flat_dt_root(), "qcom,sdm660")
+#define early_machine_is_sdm670()	\
+	of_flat_dt_is_compatible(of_get_flat_dt_root(), "qcom,sdm670")
+#define early_machine_is_sdm710()	\
+	of_flat_dt_is_compatible(of_get_flat_dt_root(), "qcom,sdm710")
 #define early_machine_is_sdm845()	\
 	of_flat_dt_is_compatible(of_get_flat_dt_root(), "qcom,sdm845")
 #define early_machine_is_bengal_iot()	\
@@ -212,6 +216,8 @@ enum socinfo_parttype {
 #define early_machine_is_sdxprairie()	0
 #define early_machine_is_sdmmagpie()	0
 #define early_machine_is_sdm660()	0
+#define early_machine_is_sdm670()	0
+#define early_machine_is_sdm710()	0
 #define early_machine_is_sdm845()	0
 #define early_machine_is_bengal_iot()	0
 #define early_machine_is_bengalp_iot()	0
@@ -276,6 +282,8 @@ enum msm_cpu {
 	MSM_CPU_8953,
 	MSM_CPU_SDM450,
 	MSM_CPU_QCM2150,
+	MSM_CPU_SDM670,
+	MSM_CPU_SDM710,
 };
 
 struct msm_soc_info {
