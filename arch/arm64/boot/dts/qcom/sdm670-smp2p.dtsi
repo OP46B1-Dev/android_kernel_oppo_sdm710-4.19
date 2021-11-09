@@ -135,7 +135,7 @@
 		compatible = "qcom,smp2p-sleepstate";
 		qcom,smem-states = <&smp2pgpio_sleepstate_2_out 0>;
 		interrupt-parent = <&sleepstate_smp2p_in>;
-		interrupts = <0 0>;
+		interrupts = <0 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "smp2p-sleepstate-in";
 	};
 
