@@ -2704,18 +2704,7 @@
 		qcom,src-dst-ports =
 			<MSM_BUS_MASTER_AMPSS_M0 MSM_BUS_SLAVE_EBI_CH0>;
 		qcom,active-only;
-		qcom,bw-tbl =
-			< MHZ_TO_MBPS( 100, 4) >, /* 381 MB/s */
-			< MHZ_TO_MBPS( 200, 4) >, /* 762 MB/s */
-			< MHZ_TO_MBPS( 300, 4) >, /* 1144 MB/s */
-			< MHZ_TO_MBPS( 451, 4) >, /* 1720 MB/s */
-			< MHZ_TO_MBPS( 547, 4) >, /* 2086 MB/s */
-			< MHZ_TO_MBPS( 681, 4) >, /* 2597 MB/s */
-			< MHZ_TO_MBPS( 768, 4) >, /* 2929 MB/s */
-			< MHZ_TO_MBPS(1017, 4) >, /* 3879 MB/s */
-			< MHZ_TO_MBPS(1353, 4) >, /* 5161 MB/s */
-			< MHZ_TO_MBPS(1555, 4) >, /* 5931 MB/s */
-			< MHZ_TO_MBPS(1804, 4) >; /* 6881 MB/s */
+		operating-points-v2 = <&ddr_bw_opp_table>;
 	};
 
 	bwmon: qcom,cpu-bwmon {
@@ -2734,18 +2723,7 @@
 		governor = "powersave";
 		qcom,src-dst-ports = <1 512>;
 		qcom,active-only;
-		qcom,bw-tbl =
-			< MHZ_TO_MBPS( 100, 4) >, /* 381 MB/s */
-			< MHZ_TO_MBPS( 200, 4) >, /* 762 MB/s */
-			< MHZ_TO_MBPS( 300, 4) >, /* 1144 MB/s */
-			< MHZ_TO_MBPS( 451, 4) >, /* 1720 MB/s */
-			< MHZ_TO_MBPS( 547, 4) >, /* 2086 MB/s */
-			< MHZ_TO_MBPS( 681, 4) >, /* 2597 MB/s */
-			< MHZ_TO_MBPS( 768, 4) >, /* 2929 MB/s */
-			< MHZ_TO_MBPS(1017, 4) >, /* 3879 MB/s */
-			< MHZ_TO_MBPS(1353, 4) >, /* 5161 MB/s */
-			< MHZ_TO_MBPS(1555, 4) >, /* 5931 MB/s */
-			< MHZ_TO_MBPS(1804, 4) >; /* 6881 MB/s */
+		operating-points-v2 = <&ddr_bw_opp_table>;
 	};
 
 	memlat_cpu6: qcom,memlat-cpu6 {
@@ -2753,19 +2731,8 @@
 		governor = "powersave";
 		qcom,src-dst-ports = <1 512>;
 		qcom,active-only;
-		status = "ok";
-		qcom,bw-tbl =
-			< MHZ_TO_MBPS( 100, 4) >, /* 381 MB/s */
-			< MHZ_TO_MBPS( 200, 4) >, /* 762 MB/s */
-			< MHZ_TO_MBPS( 300, 4) >, /* 1144 MB/s */
-			< MHZ_TO_MBPS( 451, 4) >, /* 1720 MB/s */
-			< MHZ_TO_MBPS( 547, 4) >, /* 2086 MB/s */
-			< MHZ_TO_MBPS( 681, 4) >, /* 2597 MB/s */
-			< MHZ_TO_MBPS( 768, 4) >, /* 2929 MB/s */
-			< MHZ_TO_MBPS(1017, 4) >, /* 3879 MB/s */
-			< MHZ_TO_MBPS(1353, 4) >, /* 5161 MB/s */
-			< MHZ_TO_MBPS(1555, 4) >, /* 5931 MB/s */
-			< MHZ_TO_MBPS(1804, 4) >; /* 6881 MB/s */
+		status = "okay";
+		operating-points-v2 = <&ddr_bw_opp_table>;
 	};
 
 	snoc_cnoc_keepalive: qcom,snoc_cnoc_keepalive {
@@ -2773,9 +2740,8 @@
 		governor = "powersave";
 		qcom,src-dst-ports = <139 627>;
 		qcom,active-only;
-		status = "ok";
-		qcom,bw-tbl =
-			< 1 >;
+		status = "okay";
+		operating-points-v2 = <&ddr_bw_opp_table>;
 	};
 
 	bus_proxy_client: qcom,bus_proxy_client {
@@ -2787,7 +2753,7 @@
 			<22 512 0 0>, <23 512 0 0>,
 			<22 512 0 5000000>, <23 512 0 5000000>;
 		qcom,msm-bus,active-only;
-		status = "ok";
+		status = "okay";
 	};
 
 	devfreq_memlat_0: qcom,cpu0-memlat-mon {
@@ -2862,18 +2828,7 @@
 		governor = "powersave";
 		qcom,src-dst-ports = <1 512>;
 		qcom,active-only;
-		qcom,bw-tbl =
-			< MHZ_TO_MBPS( 100, 4) >, /* 381 MB/s */
-			< MHZ_TO_MBPS( 200, 4) >, /* 762 MB/s */
-			< MHZ_TO_MBPS( 300, 4) >, /* 1144 MB/s */
-			< MHZ_TO_MBPS( 451, 4) >, /* 1720 MB/s */
-			< MHZ_TO_MBPS( 547, 4) >, /* 2086 MB/s */
-			< MHZ_TO_MBPS( 681, 4) >, /* 2597 MB/s */
-			< MHZ_TO_MBPS( 768, 4) >, /* 2929 MB/s */
-			< MHZ_TO_MBPS(1017, 4) >, /* 3879 MB/s */
-			< MHZ_TO_MBPS(1353, 4) >, /* 5161 MB/s */
-			< MHZ_TO_MBPS(1555, 4) >, /* 5931 MB/s */
-			< MHZ_TO_MBPS(1804, 4) >; /* 6881 MB/s */
+		operating-points-v2 = <&ddr_bw_opp_table>;
 	};
 
 	devfreq-cpufreq {
@@ -2898,18 +2853,7 @@
 		governor = "powersave";
 		qcom,src-dst-ports = <1 512>;
 		qcom,active-only;
-		qcom,bw-tbl =
-			< MHZ_TO_MBPS( 100, 4) >, /* 381 MB/s */
-			< MHZ_TO_MBPS( 200, 4) >, /* 762 MB/s */
-			< MHZ_TO_MBPS( 300, 4) >, /* 1144 MB/s */
-			< MHZ_TO_MBPS( 451, 4) >, /* 1720 MB/s */
-			< MHZ_TO_MBPS( 547, 4) >, /* 2086 MB/s */
-			< MHZ_TO_MBPS( 681, 4) >, /* 2597 MB/s */
-			< MHZ_TO_MBPS( 768, 4) >, /* 2929 MB/s */
-			< MHZ_TO_MBPS(1017, 4) >, /* 3879 MB/s */
-			< MHZ_TO_MBPS(1353, 4) >, /* 5161 MB/s */
-			< MHZ_TO_MBPS(1555, 4) >, /* 5931 MB/s */
-			< MHZ_TO_MBPS(1804, 4) >; /* 6881 MB/s */
+		operating-points-v2 = <&ddr_bw_opp_table>;
 	};
 
 	mincpu6bw: qcom,mincpu6bw {
@@ -2917,22 +2861,11 @@
 		governor = "powersave";
 		qcom,src-dst-ports = <1 512>;
 		qcom,active-only;
-		qcom,bw-tbl =
-			< MHZ_TO_MBPS( 100, 4) >, /* 381 MB/s */
-			< MHZ_TO_MBPS( 200, 4) >, /* 762 MB/s */
-			< MHZ_TO_MBPS( 300, 4) >, /* 1144 MB/s */
-			< MHZ_TO_MBPS( 451, 4) >, /* 1720 MB/s */
-			< MHZ_TO_MBPS( 547, 4) >, /* 2086 MB/s */
-			< MHZ_TO_MBPS( 681, 4) >, /* 2597 MB/s */
-			< MHZ_TO_MBPS( 768, 4) >, /* 2929 MB/s */
-			< MHZ_TO_MBPS(1017, 4) >, /* 3879 MB/s */
-			< MHZ_TO_MBPS(1353, 4) >, /* 5161 MB/s */
-			< MHZ_TO_MBPS(1555, 4) >, /* 5931 MB/s */
-			< MHZ_TO_MBPS(1804, 4) >; /* 6881 MB/s */
+		operating-points-v2 = <&ddr_bw_opp_table>;
 	};
 
 	devfreq_compute0: qcom,devfreq-compute0 {
-		compatible = "qcom,arm-cpu-mon";
+		compatible = "qcom,arm-compute-mon";
 		qcom,cpulist = <&CPU0 &CPU1 &CPU2 &CPU3 &CPU4 &CPU5>;
 		qcom,target-dev = <&mincpu0bw>;
 		qcom,core-dev-table =
@@ -2943,7 +2876,7 @@
 	};
 
 	devfreq_compute6: qcom,devfreq-compute6 {
-		compatible = "qcom,arm-cpu-mon";
+		compatible = "qcom,arm-compute-mon";
 		qcom,cpulist = <&CPU6 &CPU7>;
 		qcom,target-dev = <&mincpu6bw>;
 		qcom,core-dev-table =
