@@ -4,6 +4,9 @@
  */
 #include <dt-bindings/regulator/qcom,rpmh-regulator-levels.h>
 
+#define MHZ_TO_MBPS(mhz, w) ((mhz * 1000000 * w) / (1024 * 1024))
+#define BW_OPP_ENTRY(mhz, w) opp-mhz {opp-hz = /bits/ 64 <MHZ_TO_MBPS(mhz, w)>;}
+
 &soc {
 
 	pil_gpu: qcom,kgsl-hyp {
@@ -16,25 +19,80 @@
 	msm_bus: qcom,kgsl-busmon{
 		label = "kgsl-busmon";
 		compatible = "qcom,kgsl-busmon";
+		operating-points-v2 = <&gpu_opp_table>;
+	};
+
+	gpu_opp_table: gpu-opp-table {
+		compatible = "operating-points-v2";
+
+		opp-180000000 {
+			opp-hz = /bits/ 64 <180000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_MIN_SVS>;
+		};
+		opp-267000000 {
+			opp-hz = /bits/ 64 <267000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+		};
+		opp-355000000 {
+			opp-hz = /bits/ 64 <355000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_SVS>;
+		};
+		opp-430000000 {
+			opp-hz = /bits/ 64 <430000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_SVS_L1>;
+		};
+		opp-504000000 {
+			opp-hz = /bits/ 64 <504000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_NOM>;
+		};
+		opp-565000000 {
+			opp-hz = /bits/ 64 <565000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_NOM>;
+		};
+		opp-610000000 {
+			opp-hz = /bits/ 64 <610000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_NOM_L1>;
+		};
+		opp-650000000 {
+			opp-hz = /bits/ 64 <650000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_NOM_L1>;
+		};
+		opp-700000000 {
+			opp-hz = /bits/ 64 <700000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_TURBO>;
+		};
+		opp-750000000 {
+			opp-hz = /bits/ 64 <750000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_TURBO>;
+		};
+		opp-780000000 {
+			opp-hz = /bits/ 64 <780000000>;
+			opp-microvolt = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
+		};
+	};
+
+	ddr_bw_opp_table: ddr-bw-opp-table {
+		compatible = "operating-points-v2";
+
+		BW_OPP_ENTRY(   0, 4); /*     0 MB/s */
+		BW_OPP_ENTRY( 100, 4); /*   381 MB/s */
+		BW_OPP_ENTRY( 200, 4); /*   762 MB/s */
+		BW_OPP_ENTRY( 300, 4); /*  1144 MB/s */
+		BW_OPP_ENTRY( 451, 4); /*  1720 MB/s */
+		BW_OPP_ENTRY( 547, 4); /*  2086 MB/s */
+		BW_OPP_ENTRY( 681, 4); /*  2597 MB/s */
+		BW_OPP_ENTRY( 825, 4); /*  3147 MB/s */
+		BW_OPP_ENTRY(1017, 4); /*  3879 MB/s */
+		BW_OPP_ENTRY(1353, 4); /*  5161 MB/s */
+		BW_OPP_ENTRY(1555, 4); /*  5931 MB/s */
+		BW_OPP_ENTRY(1804, 4); /*  6881 MB/s */
 	};
 
 	gpubw: qcom,gpubw {
 		compatible = "qcom,devbw";
 		governor = "bw_vbif";
 		qcom,src-dst-ports = <26 512>;
-		qcom,bw-tbl =
-			<     0 /*  off     */ >,
-			<   381 /*  100  MHz */ >,
-			<   762 /*  200  MHz */ >,
-			<  1144 /*  300  MHz */ >,
-			<  1720 /*  451  MHz */ >,
-			<  2086 /*  547  MHz */ >,
-			<  2597 /*  681  MHz */ >,
-			<  3147 /*  825  MHz */ >,
-			<  3879 /*  1017 MHz */ >,
-			<  5161 /*  1353 MHz */ >,
-			<  5931 /*  1555 MHz */ >,
-			<  6881 /*  1804 MHz */ >;
+		operating-points-v2 = <&ddr_bw_opp_table>;
 	};
 
 	msm_gpu: qcom,kgsl-3d0@5000000 {
@@ -54,6 +112,7 @@
 		qcom,id = <0>;
 
 		qcom,chipid = <0x06010500>;
+		operating-points-v2 = <&gpu_opp_table>;
 
 		qcom,initial-pwrlevel = <3>;
 
