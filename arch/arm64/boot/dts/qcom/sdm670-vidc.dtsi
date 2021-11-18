@@ -73,6 +73,9 @@
 				<&apps_smmu 0x10b0 0x0>;
 			buffer-types = <0xfff>;
 			virtual-addr-pool = <0x79000000 0x67000000>;
+			qcom,iommu-dma-addr-pool = <0x79000000 0x67000000>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-pagetable = "LLC";
 		};
 
 		secure_bitstream_cb {
@@ -83,6 +86,10 @@
 				<&apps_smmu 0x10a5 0x8>;
 			buffer-types = <0x241>;
 			virtual-addr-pool = <0x51000000 0x28000000>;
+			qcom,iommu-dma-addr-pool = <0x51000000 0x28000000>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-pagetable = "LLC";
+			qcom,iommu-vmid = <0xB>; /* VMID_CP_BITSTREAM */
 			qcom,secure-context-bank;
 		};
 
@@ -93,6 +100,10 @@
 				<&apps_smmu 0x10a3 0x8>;
 			buffer-types = <0x106>;
 			virtual-addr-pool = <0x29000000 0x28000000>;
+			qcom,iommu-dma-addr-pool = <0x29000000 0x28000000>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-pagetable = "LLC";
+			qcom,iommu-vmid = <0xA>; /* VMID_CP_PIXEL */
 			qcom,secure-context-bank;
 		};
 
@@ -104,6 +115,10 @@
 				<&apps_smmu 0x10b4 0x0>;
 			buffer-types = <0x480>;
 			virtual-addr-pool = <0x1000000 0x28000000>;
+			qcom,iommu-dma-addr-pool = <0x1000000 0x28000000>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-pagetable = "LLC";
+			qcom,iommu-vmid = <0xB>; /* VMID_CP_NON_PIXEL */
 			qcom,secure-context-bank;
 		};
 	};
@@ -173,6 +188,9 @@
 				<&apps_smmu 0x10b0 0x0>;
 			buffer-types = <0xfff>;
 			virtual-addr-pool = <0x79000000 0x67000000>;
+			qcom,iommu-dma-addr-pool = <0x79000000 0x67000000>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-pagetable = "LLC";
 		};
 
 		secure_bitstream_cb {
@@ -183,6 +201,10 @@
 				<&apps_smmu 0x10a5 0x8>;
 			buffer-types = <0x241>;
 			virtual-addr-pool = <0x51000000 0x28000000>;
+			qcom,iommu-dma-addr-pool = <0x51000000 0x28000000>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-pagetable = "LLC";
+			qcom,iommu-vmid = <0xB>; /* VMID_CP_BITSTREAM */
 			qcom,secure-context-bank;
 		};
 
@@ -193,6 +215,10 @@
 				<&apps_smmu 0x10a3 0x8>;
 			buffer-types = <0x106>;
 			virtual-addr-pool = <0x29000000 0x28000000>;
+			qcom,iommu-dma-addr-pool = <0x29000000 0x28000000>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-pagetable = "LLC";
+			qcom,iommu-vmid = <0xA>; /* VMID_CP_PIXEL */
 			qcom,secure-context-bank;
 		};
 
@@ -204,6 +230,10 @@
 				<&apps_smmu 0x10b4 0x0>;
 			buffer-types = <0x480>;
 			virtual-addr-pool = <0x1000000 0x28000000>;
+			qcom,iommu-dma-addr-pool = <0x1000000 0x28000000>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-pagetable = "LLC";
+			qcom,iommu-vmid = <0xB>; /* VMID_CP_NON_PIXEL */
 			qcom,secure-context-bank;
 		};
 	};
