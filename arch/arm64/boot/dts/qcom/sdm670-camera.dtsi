@@ -232,6 +232,7 @@
 			iommus = <&apps_smmu 0x1038 0x0>,
 				<&apps_smmu 0x1058 0x0>;
 			label = "lrme";
+			qcom,iommu-dma-addr-pool = <0xd800000 0xd2800000>;
 			lrme_iova_mem_map: iova-mem-map {
 				iova-mem-region-shared {
 					/* Shared region is 100MB long */
@@ -259,6 +260,7 @@
 				<&apps_smmu 0xc08 0x0>,
 				<&apps_smmu 0xc10 0x8>;
 			label = "ife";
+			qcom,iommu-dma-addr-pool = <0x7400000 0xd8c00000>;
 			ife_iova_mem_map: iova-mem-map {
 				/* IO region is approximately 3.4 GB */
 				iova-mem-region-io {
@@ -276,6 +278,7 @@
 			iommus = <&apps_smmu 0x1060 0x8>,
 				<&apps_smmu 0x1068 0x8>;
 			label = "jpeg";
+			qcom,iommu-dma-addr-pool = <0x7400000 0xd8c00000>;
 			jpeg_iova_mem_map: iova-mem-map {
 				/* IO region is approximately 3.4 GB */
 				iova-mem-region-io {
@@ -302,6 +305,7 @@
 				<&apps_smmu 0x1030 0x0>,
 				<&apps_smmu 0x1050 0x0>;
 			label = "icp";
+			qcom,iommu-dma-addr-pool = <0x10c00000 0xcf300000>;
 			icp_iova_mem_map: iova-mem-map {
 				iova-mem-region-firmware {
 					/* Firmware region is 5MB */
@@ -356,6 +360,7 @@
 			compatible = "qcom,msm-cam-smmu-cb";
 			iommus = <&apps_smmu 0x1000 0x0>;
 			label = "cpas-cdm0";
+			qcom,iommu-dma-addr-pool = <0x7400000 0xd8c00000>;
 			cpas_cdm_iova_mem_map: iova-mem-map {
 				iova-mem-region-io {
 					/* IO region is approximately 3.4 GB */
@@ -378,6 +383,7 @@
 			compatible = "qcom,msm-cam-smmu-cb";
 			iommus = <&apps_smmu 0x1070 0x0>;
 			label = "fd";
+			qcom,iommu-dma-addr-pool = <0x7400000 0xd8c00000>;
 			fd_iova_mem_map: iova-mem-map {
 				iova-mem-region-io {
 					/* IO region is approximately 3.4 GB */
