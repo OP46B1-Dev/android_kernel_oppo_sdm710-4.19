@@ -21,7 +21,7 @@
 	model = "Qualcomm Technologies, Inc. SDM670";
 	compatible = "qcom,sdm670";
 	qcom,msm-id = <336 0x0>;
-	interrupt-parent = <&pdc>;
+	interrupt-parent = <&intc>;
 
 	aliases {
 		ufshc1 = &ufshc_mem; /* Embedded UFS slot */
@@ -769,12 +769,12 @@
 		#interrupt-cells = <3>;
 		interrupt-controller;
 		#redistributor-regions = <1>;
+		ignored-save-restore-irqs = <38>;
 		redistributor-stride = <0x0 0x20000>;
 		reg = <0x17a00000 0x10000>,     /* GICD */
 		      <0x17a60000 0x100000>;    /* GICR * 8 */
-		interrupts = <1 9 4>;
+		interrupts = <GIC_PPI 9 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-parent = <&intc>;
-		ignored-save-restore-irqs = <38>;
 	};
 
 	pdc: interrupt-controller@b220000 {
@@ -2015,7 +2015,7 @@
 	qcom,lpass@62400000 {
 		compatible = "qcom,pil-tz-generic";
 		reg = <0x62400000 0x00100>;
-		interrupts = <0 162 1>;
+		interrupts = <GIC_SPI 162 IRQ_TYPE_EDGE_RISING>;
 
 		vdd_cx-supply = <&pm660l_l9_level>;
 		qcom,proxy-reg-names = "vdd_cx";
@@ -2350,7 +2350,7 @@
 	qcom,turing@8300000 {
 		compatible = "qcom,pil-tz-generic";
 		reg = <0x8300000 0x100000>;
-		interrupts = <0 578 1>;
+		interrupts = <GIC_SPI 578 IRQ_TYPE_EDGE_RISING>;
 
 		vdd_cx-supply = <&pm660l_s3_level>;
 		qcom,proxy-reg-names = "vdd_cx";
@@ -2721,7 +2721,7 @@
 		compatible = "qcom,bimc-bwmon4";
 		reg = <0x1436400 0x300>, <0x1436300 0x200>;
 		reg-names = "base", "global_base";
-		interrupts = <0 581 4>;
+		interrupts = <GIC_SPI 581 IRQ_TYPE_LEVEL_HIGH>;
 		qcom,mport = <0>;
 		qcom,count-unit = <0x10000>;
 		qcom,hw-timer-hz = <19200000>;
