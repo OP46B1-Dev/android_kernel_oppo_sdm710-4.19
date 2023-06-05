@@ -33,7 +33,7 @@ subdir-y += zte
 
 
 else
-    ifeq ($(CONFIG_ARCH_SDM845),y)
+    ifneq ($(filter y,$(CONFIG_ARCH_SDM845) $(CONFIG_ARCH_SDM670)),)
         subdir-y += qcom
     else
         subdir-y += vendor
