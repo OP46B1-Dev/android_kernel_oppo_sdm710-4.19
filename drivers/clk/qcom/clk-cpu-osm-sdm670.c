@@ -258,11 +258,11 @@ static int osm_policy_init(struct cpufreq_policy *policy)
 	struct osm_cpu *cpu = &osm->cpus[policy->cpu];
 	struct osm_domain *d = cpu->clk->domain;
 
-	if (d->slots == 1)
-		cpumask_copy(policy->cpus, &d->cpus);
 	policy->driver_data = cpu;
 	policy->freq_table = d->table;
 	policy->dvfs_possible_from_any_cpu = true;
+	if (d->slots == 1)
+		cpumask_copy(policy->cpus, &d->cpus);
 	return 0;
 }
 
