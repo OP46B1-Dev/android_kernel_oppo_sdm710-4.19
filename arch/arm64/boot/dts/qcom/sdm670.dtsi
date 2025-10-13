@@ -2854,6 +2854,11 @@
 		governor = "powersave";
 	};
 
+	qcom,cdsp-cdsp-l3-gov {
+		compatible = "qcom,cdsp-l3";
+		qcom,target-dev = <&l3_cdsp>;
+	};
+
 	cpu_pmu: cpu-pmu {
 		compatible = "arm,armv8-pmuv3";
 		qcom,irq-is-percpu;
