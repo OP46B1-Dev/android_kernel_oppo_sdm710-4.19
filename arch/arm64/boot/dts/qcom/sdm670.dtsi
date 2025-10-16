@@ -1520,8 +1520,9 @@
 		};
 	};
 
-	kryo3xx-erp {
-		compatible = "arm,arm64-kryo3xx-cpu-erp";
+	kryo3xx_erp: kryo3xx-erp {
+		/* v4.19 renamed the common Kryo EDAC binding. */
+		compatible = "arm,arm64-kryo-cpu-erp";
 		interrupts = <1 6 4>,
 			     <1 7 4>,
 			     <0 34 4>,
