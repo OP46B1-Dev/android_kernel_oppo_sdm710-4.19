@@ -390,6 +390,7 @@
 		smmu_rot_sec: qcom,smmu_rot_sec_cb {
 			compatible = "qcom,smmu_sde_rot_sec";
 			iommus = <&apps_smmu 0x1091 0x0>;
+			qcom,iommu-vmid = <0xa>;
 		};
 	};
 
