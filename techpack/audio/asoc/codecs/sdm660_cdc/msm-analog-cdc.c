@@ -80,7 +80,9 @@ static struct snd_soc_dai_driver msm_anlg_cdc_i2s_dai[];
 static bool spkr_boost_en = true;
 
 static char on_demand_supply_name[][MAX_ON_DEMAND_SUPPLY_NAME_LENGTH] = {
-	"cdc-vdd-mic-bias",
+	[ON_DEMAND_MICBIAS] = "cdc-vdd-mic-bias",
+	[ON_DEMAND_VDDA18_L10] = "cdc-vdda18-l10",
+	[ON_DEMAND_VDD_L1] = "cdc-vdd-l1",
 };
 
 static struct wcd_mbhc_register
@@ -3546,6 +3548,16 @@ static const struct snd_soc_dapm_widget msm_anlg_cdc_dapm_widgets[] = {
 		msm_anlg_cdc_codec_enable_on_demand_supply,
 		SND_SOC_DAPM_PRE_PMU |
 		SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_SUPPLY("VDDA18_L10_REGULATOR", SND_SOC_NOPM,
+		ON_DEMAND_VDDA18_L10, 0,
+		msm_anlg_cdc_codec_enable_on_demand_supply,
+		SND_SOC_DAPM_PRE_PMU |
+		SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_SUPPLY("VDD_L1_REGULATOR", SND_SOC_NOPM,
+		ON_DEMAND_VDD_L1, 0,
+		msm_anlg_cdc_codec_enable_on_demand_supply,
+		SND_SOC_DAPM_PRE_PMU |
+		SND_SOC_DAPM_POST_PMD),
 
 	SND_SOC_DAPM_MICBIAS_E("MIC BIAS Internal1",
 		MSM89XX_PMIC_ANALOG_MICB_1_EN, 7, 0,
@@ -3782,28 +3794,30 @@ static struct regulator *msm_anlg_cdc_find_regulator(
 	return NULL;
 }
 
-static void msm_anlg_cdc_update_micbias_regulator(
-				const struct sdm660_cdc_priv *sdm660_cdc,
-				const char *name,
-				struct on_demand_supply *micbias_supply)
+static void msm_anlg_cdc_init_on_demand_supplies(struct sdm660_cdc_priv *cdc)
 {
-	int i;
-	struct sdm660_cdc_pdata *pdata = sdm660_cdc->dev->platform_data;
+	struct sdm660_cdc_pdata *pdata = cdc->dev->platform_data;
+	struct on_demand_supply *supply;
+	int i, id;
 
-	for (i = 0; i < sdm660_cdc->num_of_supplies; i++) {
-		if (sdm660_cdc->supplies[i].supply &&
-		    !strcmp(sdm660_cdc->supplies[i].supply, name)) {
-			micbias_supply->supply =
-				sdm660_cdc->supplies[i].consumer;
-			micbias_supply->min_uv = pdata->regulator[i].min_uv;
-			micbias_supply->max_uv = pdata->regulator[i].max_uv;
-			micbias_supply->optimum_ua =
-					pdata->regulator[i].optimum_ua;
-			return;
+	for (i = 0; i < cdc->num_of_supplies; i++) {
+		if (!pdata->regulator[i].ondemand)
+			continue;
+
+		for (id = 0; id < ON_DEMAND_SUPPLIES_MAX; id++) {
+			if (strcmp(cdc->supplies[i].supply,
+				   on_demand_supply_name[id]))
+				continue;
+
+			supply = &cdc->on_demand_list[id];
+			supply->supply = cdc->supplies[i].consumer;
+			supply->min_uv = pdata->regulator[i].min_uv;
+			supply->max_uv = pdata->regulator[i].max_uv;
+			supply->optimum_ua = pdata->regulator[i].optimum_ua;
+			atomic_set(&supply->ref, 0);
+			break;
 		}
 	}
-
-	dev_err(sdm660_cdc->dev, "Error: regulator not found:%s\n", name);
 }
 
 static int msm_anlg_cdc_device_down(struct snd_soc_component *component)
@@ -4249,12 +4263,7 @@ static int msm_anlg_cdc_soc_probe(struct snd_soc_component *component)
 
 	wcd9xxx_spmi_set_codec(component);
 
-	msm_anlg_cdc_update_micbias_regulator(
-				sdm660_cdc,
-				on_demand_supply_name[ON_DEMAND_MICBIAS],
-				&sdm660_cdc->on_demand_list[ON_DEMAND_MICBIAS]);
-	atomic_set(&sdm660_cdc->on_demand_list[ON_DEMAND_MICBIAS].ref,
-		   0);
+	msm_anlg_cdc_init_on_demand_supplies(sdm660_cdc);
 
 	sdm660_cdc->fw_data = devm_kzalloc(component->dev,
 					sizeof(*(sdm660_cdc->fw_data)),
@@ -4297,11 +4306,13 @@ static void msm_anlg_cdc_soc_remove(struct snd_soc_component *component)
 {
 	struct sdm660_cdc_priv *sdm660_cdc_priv =
 					dev_get_drvdata(component->dev);
+	int i;
 
 	sdm660_cdc_priv->spkdrv_reg = NULL;
-	sdm660_cdc_priv->on_demand_list[ON_DEMAND_MICBIAS].supply = NULL;
-	atomic_set(&sdm660_cdc_priv->on_demand_list[ON_DEMAND_MICBIAS].ref,
-		   0);
+	for (i = 0; i < ON_DEMAND_SUPPLIES_MAX; i++) {
+		sdm660_cdc_priv->on_demand_list[i].supply = NULL;
+		atomic_set(&sdm660_cdc_priv->on_demand_list[i].ref, 0);
+	}
 	wcd_mbhc_deinit(&sdm660_cdc_priv->mbhc);
 }
 
