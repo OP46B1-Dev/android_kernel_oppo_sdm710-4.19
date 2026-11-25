@@ -358,7 +358,7 @@
 
 			qcom,aqt-rst-gpio-node = <&aqt_rst_gpio>;
 
-			qcom,cdc-vdd-mic-bias-supply = <&pm660l_bob>;
+			cdc-vdd-mic-bias-supply = <&pm660l_bob>;
 			qcom,cdc-vdd-mic-bias-voltage = <3312000 3312000>;
 			qcom,cdc-vdd-mic-bias-current = <30400>;
 
