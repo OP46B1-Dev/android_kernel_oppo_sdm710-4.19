@@ -32,6 +32,49 @@
 };
 
 &soc {
+	qcom,cpu-isolation {
+		compatible = "qcom,cpu-isolate";
+		cpu0_isolate: cpu0-isolate {
+			qcom,cpu = <&CPU0>;
+			#cooling-cells = <2>;
+		};
+
+		cpu1_isolate: cpu1-isolate {
+			qcom,cpu = <&CPU1>;
+			#cooling-cells = <2>;
+		};
+
+		cpu2_isolate: cpu2-isolate {
+			qcom,cpu = <&CPU2>;
+			#cooling-cells = <2>;
+		};
+
+		cpu3_isolate: cpu3-isolate {
+			qcom,cpu = <&CPU3>;
+			#cooling-cells = <2>;
+		};
+
+		cpu4_isolate: cpu4-isolate {
+			qcom,cpu = <&CPU4>;
+			#cooling-cells = <2>;
+		};
+
+		cpu5_isolate: cpu5-isolate {
+			qcom,cpu = <&CPU5>;
+			#cooling-cells = <2>;
+		};
+
+		cpu6_isolate: cpu6-isolate {
+			qcom,cpu = <&CPU6>;
+			#cooling-cells = <2>;
+		};
+
+		cpu7_isolate: cpu7-isolate {
+			qcom,cpu = <&CPU7>;
+			#cooling-cells = <2>;
+		};
+	};
+
 	qmi-tmd-devices {
 		compatible = "qcom,qmi-cooling-devices";
 
@@ -463,13 +506,13 @@
 				trip = <&pop_trip>;
 				cooling-device =
 					<&CPU6 THERMAL_NO_LIMIT
-						(THERMAL_MAX_LIMIT-1)>;
+						THERMAL_MAX_LIMIT>;
 			};
 			pop_cdev7 {
 				trip = <&pop_trip>;
 				cooling-device =
 					<&CPU7 THERMAL_NO_LIMIT
-						(THERMAL_MAX_LIMIT-1)>;
+						THERMAL_MAX_LIMIT>;
 			};
 		};
 	};
@@ -495,8 +538,8 @@
 			};
 			cpu6_vdd_cdev {
 				trip = <&aoss0_trip>;
-				cooling-device = <&CPU6 (THERMAL_MAX_LIMIT-8)
-							(THERMAL_MAX_LIMIT-8)>;
+				cooling-device = <&CPU6 (THERMAL_MAX_LIMIT-7)
+							(THERMAL_MAX_LIMIT-7)>;
 			};
 			gpu_vdd_cdev {
 				trip = <&aoss0_trip>;
@@ -548,8 +591,8 @@
 			};
 			cpu6_vdd_cdev {
 				trip = <&aoss1_trip>;
-				cooling-device = <&CPU6 (THERMAL_MAX_LIMIT-8)
-							(THERMAL_MAX_LIMIT-8)>;
+				cooling-device = <&CPU6 (THERMAL_MAX_LIMIT-7)
+							(THERMAL_MAX_LIMIT-7)>;
 			};
 			gpu_vdd_cdev {
 				trip = <&aoss1_trip>;
@@ -658,13 +701,13 @@
 				cooling-device =
 					/* throttle from fmax to 1747200KHz */
 					<&CPU6 THERMAL_NO_LIMIT
-						(THERMAL_MAX_LIMIT-8)>;
+						(THERMAL_MAX_LIMIT-7)>;
 			};
 			skin_cpu7 {
 				trip = <&gold_trip0>;
 				cooling-device =
 					<&CPU7 THERMAL_NO_LIMIT
-						(THERMAL_MAX_LIMIT-8)>;
+						(THERMAL_MAX_LIMIT-7)>;
 			};
 			skin_cpu0 {
 				trip = <&silver_trip1>;
@@ -722,15 +765,11 @@
 		cooling-maps {
 			vbat_map6 {
 				trip = <&pm660_vbat_adc>;
-				cooling-device =
-					<&CPU6 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu6_isolate 1 1>;
 			};
 			vbat_map7 {
 				trip = <&pm660_vbat_adc>;
-				cooling-device =
-					<&CPU7 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu7_isolate 1 1>;
 			};
 		};
 	};
@@ -739,15 +778,11 @@
 		cooling-maps {
 			soc_map6 {
 				trip = <&pm660_low_soc>;
-				cooling-device =
-					<&CPU6 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu6_isolate 1 1>;
 			};
 			soc_map7 {
 				trip = <&pm660_low_soc>;
-				cooling-device =
-					<&CPU7 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu7_isolate 1 1>;
 			};
 		};
 	};
@@ -757,92 +792,78 @@
 			trip0_cpu0 {
 				trip = <&pm660_trip0>;
 				cooling-device =
-					<&CPU0 (THERMAL_MAX_LIMIT-1)
-						(THERMAL_MAX_LIMIT-1)>;
+					<&CPU0 THERMAL_MAX_LIMIT
+						THERMAL_MAX_LIMIT>;
 			};
 			trip0_cpu1 {
 				trip = <&pm660_trip0>;
 				cooling-device =
-					<&CPU1 (THERMAL_MAX_LIMIT-1)
-						(THERMAL_MAX_LIMIT-1)>;
+					<&CPU1 THERMAL_MAX_LIMIT
+						THERMAL_MAX_LIMIT>;
 			};
 			trip0_cpu2 {
 				trip = <&pm660_trip0>;
 				cooling-device =
-					<&CPU2 (THERMAL_MAX_LIMIT-1)
-						(THERMAL_MAX_LIMIT-1)>;
+					<&CPU2 THERMAL_MAX_LIMIT
+						THERMAL_MAX_LIMIT>;
 			};
 			trip0_cpu3 {
 				trip = <&pm660_trip0>;
 				cooling-device =
-					<&CPU3 (THERMAL_MAX_LIMIT-1)
-						(THERMAL_MAX_LIMIT-1)>;
+					<&CPU3 THERMAL_MAX_LIMIT
+						THERMAL_MAX_LIMIT>;
 			};
 			trip0_cpu4 {
 				trip = <&pm660_trip0>;
 				cooling-device =
-					<&CPU4 (THERMAL_MAX_LIMIT-1)
-						(THERMAL_MAX_LIMIT-1)>;
+					<&CPU4 THERMAL_MAX_LIMIT
+						THERMAL_MAX_LIMIT>;
 			};
 			trip0_cpu5 {
 				trip = <&pm660_trip0>;
 				cooling-device =
-					<&CPU5 (THERMAL_MAX_LIMIT-1)
-						(THERMAL_MAX_LIMIT-1)>;
+					<&CPU5 THERMAL_MAX_LIMIT
+						THERMAL_MAX_LIMIT>;
 			};
 			trip0_cpu6 {
 				trip = <&pm660_trip0>;
 				cooling-device =
-					<&CPU6 (THERMAL_MAX_LIMIT-1)
-						(THERMAL_MAX_LIMIT-1)>;
+					<&CPU6 THERMAL_MAX_LIMIT
+						THERMAL_MAX_LIMIT>;
 			};
 			trip0_cpu7 {
 				trip = <&pm660_trip0>;
 				cooling-device =
-					<&CPU7 (THERMAL_MAX_LIMIT-1)
-						(THERMAL_MAX_LIMIT-1)>;
+					<&CPU7 THERMAL_MAX_LIMIT
+						THERMAL_MAX_LIMIT>;
 			};
 			trip1_cpu1 {
 				trip = <&pm660_trip1>;
-				cooling-device =
-					<&CPU1 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu1_isolate 1 1>;
 			};
 			trip1_cpu2 {
 				trip = <&pm660_trip1>;
-				cooling-device =
-					<&CPU2 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu2_isolate 1 1>;
 			};
 			trip1_cpu3 {
 				trip = <&pm660_trip1>;
-				cooling-device =
-					<&CPU3 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu3_isolate 1 1>;
 			};
 			trip1_cpu4 {
 				trip = <&pm660_trip1>;
-				cooling-device =
-					<&CPU4 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu4_isolate 1 1>;
 			};
 			trip1_cpu5 {
 				trip = <&pm660_trip1>;
-				cooling-device =
-					<&CPU5 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu5_isolate 1 1>;
 			};
 			trip1_cpu6 {
 				trip = <&pm660_trip1>;
-				cooling-device =
-					<&CPU6 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu6_isolate 1 1>;
 			};
 			trip1_cpu7 {
 				trip = <&pm660_trip1>;
-				cooling-device =
-					<&CPU7 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
+				cooling-device = <&cpu7_isolate 1 1>;
 			};
 		};
 	};
