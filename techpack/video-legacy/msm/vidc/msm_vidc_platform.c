@@ -1940,6 +1940,14 @@ static struct msm_vidc_common_data sdm670_common_data_v0[] = {
 		.value = 1000,
 	},
 	{
+		.key = "qcom,decode-batching",
+		.value = 1,
+	},
+	{
+		.key = "qcom,batch-timeout",
+		.value = 200,
+	},
+	{
 		.key = "qcom,dcvs",
 		.value = 1,
 	},
@@ -2001,6 +2009,14 @@ static struct msm_vidc_common_data sdm670_common_data_v1[] = {
 	{
 		.key = "qcom,hw-resp-timeout",
 		.value = 1000,
+	},
+	{
+		.key = "qcom,decode-batching",
+		.value = 1,
+	},
+	{
+		.key = "qcom,batch-timeout",
+		.value = 200,
 	},
 	{
 		.key = "qcom,dcvs",
