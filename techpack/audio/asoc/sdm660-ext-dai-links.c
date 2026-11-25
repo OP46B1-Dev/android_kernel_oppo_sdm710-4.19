@@ -1879,6 +1879,74 @@ static struct snd_soc_dai_link ext_disp_be_dai_link[] = {
 	},
 };
 
+static const char *const afe_loopback_ch_text[] = { "One", "Two" };
+static SOC_ENUM_SINGLE_EXT_DECL(afe_loopback_chs, afe_loopback_ch_text);
+static unsigned int afe_loopback_channels = 1;
+
+static int afe_loopback_ch_get(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.enumerated.item[0] = afe_loopback_channels - 1;
+	return 0;
+}
+
+static int afe_loopback_ch_put(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	unsigned int item = ucontrol->value.enumerated.item[0];
+
+	if (item >= ARRAY_SIZE(afe_loopback_ch_text))
+		return -EINVAL;
+	if (item + 1 == afe_loopback_channels)
+		return 0;
+
+	afe_loopback_channels = item + 1;
+	return 1;
+}
+
+static const struct snd_kcontrol_new afe_loopback_controls[] = {
+	SOC_ENUM_EXT("AFE_LOOPBACK_TX Channels", afe_loopback_chs,
+		     afe_loopback_ch_get, afe_loopback_ch_put),
+};
+
+static int afe_loopback_init(struct snd_soc_pcm_runtime *rtd)
+{
+	return snd_soc_add_card_controls(rtd->card, afe_loopback_controls,
+					 ARRAY_SIZE(afe_loopback_controls));
+}
+
+static int afe_loopback_fixup(struct snd_soc_pcm_runtime *rtd,
+			      struct snd_pcm_hw_params *params)
+{
+	struct snd_interval *rate = hw_param_interval(params,
+						     SNDRV_PCM_HW_PARAM_RATE);
+	struct snd_interval *channels = hw_param_interval(params,
+						 SNDRV_PCM_HW_PARAM_CHANNELS);
+	struct snd_mask *format = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
+
+	snd_mask_none(format);
+	snd_mask_set(format, SNDRV_PCM_FORMAT_S16_LE);
+	rate->min = rate->max = 48000;
+	channels->min = channels->max = afe_loopback_channels;
+	return 0;
+}
+
+static const struct snd_soc_dai_link afe_loopback_tx = {
+	.name = LPASS_BE_AFE_LOOPBACK_TX,
+	.stream_name = "AFE Loopback Capture",
+	.cpu_dai_name = "msm-dai-q6-dev.24577",
+	.platform_name = "msm-pcm-routing",
+	.codec_name = "msm-stub-codec.1",
+	.codec_dai_name = "msm-stub-tx",
+	.no_pcm = 1,
+	.dpcm_capture = 1,
+	.id = MSM_BACKEND_DAI_AFE_LOOPBACK_TX,
+	.init = afe_loopback_init,
+	.be_hw_params_fixup = afe_loopback_fixup,
+	.ignore_pmdown_time = 1,
+	.ignore_suspend = 1,
+};
+
 static struct snd_soc_dai_link msm_ext_tasha_dai_links[
 ARRAY_SIZE(msm_ext_common_fe_dai) +
 ARRAY_SIZE(msm_ext_tasha_fe_dai) +
@@ -1897,7 +1965,7 @@ ARRAY_SIZE(msm_ext_tavil_be_dai) +
 ARRAY_SIZE(msm_mi2s_be_dai_links) +
 ARRAY_SIZE(msm_auxpcm_be_dai_links) +
 ARRAY_SIZE(msm_wcn_be_dai_links) +
-ARRAY_SIZE(ext_disp_be_dai_link)];
+ARRAY_SIZE(ext_disp_be_dai_link) + 1];
 
 /**
  * populate_snd_card_dailinks - prepares dailink array and initializes card.
@@ -2030,6 +2098,8 @@ struct snd_soc_card *populate_snd_card_dailinks(struct device *dev,
 				sizeof(ext_disp_be_dai_link));
 			len4 += ARRAY_SIZE(ext_disp_be_dai_link);
 		}
+		if (of_property_read_bool(dev->of_node, "qcom,afe-rxtx-lb"))
+			msm_ext_tavil_dai_links[len4++] = afe_loopback_tx;
 		msm_ext_dai_links = msm_ext_tavil_dai_links;
 	} else {
 		dev_err(dev, "%s: failing as no matching card name\n",
