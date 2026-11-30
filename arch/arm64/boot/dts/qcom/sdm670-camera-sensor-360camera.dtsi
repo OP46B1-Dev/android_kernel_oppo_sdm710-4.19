@@ -9,7 +9,7 @@
 	flash-source = <&pm660l_flash0 &pm660l_flash1>;
 	torch-source = <&pm660l_torch0 &pm660l_torch1>;
 	switch-source = <&pm660l_switch0>;
-	status = "ok";
+	status = "okay";
 };
 
 &led_flash_front {
@@ -19,7 +19,7 @@
 	flash-source = <&pm660l_flash2>;
 	torch-source = <&pm660l_torch2>;
 	switch-source = <&pm660l_switch1>;
-	status = "ok";
+	status = "okay";
 };
 
 &actuator_regulator {
@@ -159,7 +159,7 @@
 				"CAM_RESET0";
 	sensor-mode = <0>;
 	cci-master = <0>;
-	status = "ok";
+	status = "okay";
 	clocks = <&clock_camcc CAM_CC_MCLK0_CLK>;
 	clock-names = "cam_clk";
 	clock-cntl-level = "turbo";
@@ -197,7 +197,7 @@
 	sensor-position = <0>;
 	sensor-mode = <0>;
 	cci-master = <1>;
-	status = "ok";
+	status = "okay";
 	clock-names = "cam_clk";
 	clock-cntl-level = "turbo";
 	clock-rates = <24000000>;
@@ -233,7 +233,7 @@
 				"CAM_RESET2";
 	sensor-mode = <0>;
 	cci-master = <1>;
-	status = "ok";
+	status = "okay";
 	clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
 	clock-names = "cam_clk";
 	clock-cntl-level = "turbo";
@@ -278,7 +278,7 @@
 					"CAM_RESET0";
 		sensor-mode = <0>;
 		cci-master = <0>;
-		status = "ok";
+		status = "okay";
 		clocks = <&clock_camcc CAM_CC_MCLK0_CLK>;
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
@@ -319,7 +319,7 @@
 					"CAM_RESET1";
 		sensor-mode = <0>;
 		cci-master = <1>;
-		status = "ok";
+		status = "okay";
 		clocks = <&clock_camcc CAM_CC_MCLK1_CLK>;
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
@@ -362,7 +362,7 @@
 					"CAM_RESET2";
 		sensor-mode = <0>;
 		cci-master = <1>;
-		status = "ok";
+		status = "okay";
 		clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
