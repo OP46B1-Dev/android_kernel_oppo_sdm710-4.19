@@ -18,6 +18,7 @@ Properties:
 	Usage: required
 	Value type: <string>
 	Definition: Should contain "qcom,<soc>-pdc"
+		    - "qcom,sdm670-pdc": For SDM670 and SDM710
 		    - "qcom,sdm845-pdc": For SDM845
 		    - "qcom,lagoon-pdc": For Lagoon
 
