@@ -1,0 +1,41 @@
+Qualcomm SDM670 and SDM710 TLMM
+
+Required properties:
+- compatible: "qcom,sdm670-pinctrl"
+- reg: base address and size of the TLMM register block
+- interrupts: TLMM summary interrupt
+- gpio-controller
+- #gpio-cells: 2 (GPIO number and flags)
+- interrupt-controller
+- #interrupt-cells: 2 (GPIO number and interrupt flags)
+
+The optional wakeup-parent property points to the PDC. Each irqdomain-map
+entry specifies a GPIO number and flags, followed by the PDC phandle, PDC
+interrupt number and flags. irqdomain-map-mask selects the GPIO number
+and irqdomain-map-pass-thru forwards the interrupt flags.
+
+Pin configuration nodes use the generic pinctrl bindings in
+pinctrl-bindings.txt. GPIO groups are gpio0 through gpio149, excluding
+58-64, 69-74 and 104. Dedicated pads are sdc1_rclk, sdc1_clk, sdc1_cmd,
+sdc1_data, sdc2_clk, sdc2_cmd, sdc2_data and ufs_reset. SD pads accept
+bias and drive-strength settings. The UFS reset pad also supports
+output-low and output-high.
+
+Example:
+
+	tlmm: pinctrl@3400000 {
+		compatible = "qcom,sdm670-pinctrl";
+		reg = <0x03400000 0xc00000>;
+		interrupts = <GIC_SPI 208 IRQ_TYPE_LEVEL_HIGH>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+
+		i2c9-active {
+			pins = "gpio6", "gpio7";
+			function = "qup9";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
