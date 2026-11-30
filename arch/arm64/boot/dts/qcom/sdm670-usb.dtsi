@@ -19,13 +19,16 @@
 
 &usb0 {
 	qcom,pm-qos-latency = <67>; /* CPU WFI latency + 1 */
-	extcon = <0>, <0>, <&eud>, <0>, <0>;
+	/* Connector wiring is supplied by the product PMIC overlay. */
+	/delete-property/ extcon;
 };
 
 &qusb_phy0 {
 	vdd-supply = <&pm660l_l1>;
 	vdda18-supply = <&pm660_l10>;
 	vdda33-supply = <&pm660l_l7>;
+	/* SDM845 votes PM8998 for refgen; SDM670 has no such supply. */
+	/delete-property/ refgen-supply;
 	qcom,host-chirp-erratum;
 	qcom,qusb-phy-host-init-seq =
 			/* <value reg_offset> */
