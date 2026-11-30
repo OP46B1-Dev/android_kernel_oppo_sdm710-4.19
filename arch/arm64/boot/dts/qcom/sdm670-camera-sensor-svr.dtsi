@@ -39,7 +39,7 @@
 					"TCKING_LED_1V2_EN",
 					"TCKing_LED_EN";
 		gpio-req-tbl-delay = <20 20 20>;
-		status = "ok";
+		status = "okay";
 	};
 
 	actuator_regulator: gpio-regulator@0 {
@@ -118,7 +118,7 @@
 &cam_cci {
 	qcom,cam-res-mgr {
 		compatible = "qcom,cam-res-mgr";
-		status = "ok";
+		status = "okay";
 		shared-gpios = <30 8 29 12>;
 		pinctrl-names = "cam_res_mgr_default", "cam_res_mgr_suspend";
 		pinctrl-0 = <&cam_sensor_rear_active>;
@@ -337,7 +337,7 @@
 					"CAM_VAF";
 		sensor-mode = <0>;
 		cci-master = <1>;
-		status = "ok";
+		status = "okay";
 		clocks = <&clock_camcc CAM_CC_MCLK0_CLK>;
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
@@ -390,7 +390,7 @@
 					"CAM_VDIG3";
 		sensor-mode = <0>;
 		cci-master = <1>;
-		status = "ok";
+		status = "okay";
 		clocks = <&clock_camcc CAM_CC_MCLK3_CLK>;
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
@@ -440,7 +440,7 @@
 					"CAM_VIO2";
 		sensor-mode = <0>;
 		cci-master = <0>;
-		status = "ok";
+		status = "okay";
 		clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
@@ -494,7 +494,7 @@
 					"CAM_VCAF1";
 		sensor-mode = <0>;
 		cci-master = <0>;
-		status = "ok";
+		status = "okay";
 		clocks = <&clock_camcc CAM_CC_MCLK1_CLK>;
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";

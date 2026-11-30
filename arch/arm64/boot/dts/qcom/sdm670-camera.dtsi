@@ -3,11 +3,12 @@
  * Copyright (c) 2017-2019, The Linux Foundation. All rights reserved.
  */
 #include <dt-bindings/regulator/qcom,rpmh-regulator-levels.h>
+#include <dt-bindings/msm/msm-camera.h>
 
 &soc {
 	qcom,cam-req-mgr {
 		compatible = "qcom,cam-req-mgr";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_csiphy0: qcom,csiphy@ac65000 {
@@ -43,7 +44,7 @@
 		clock-cntl-level = "turbo";
 		clock-rates =
 			<0 0 0 0 384000000 0 269333333 0>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_csiphy1: qcom,csiphy@ac66000{
@@ -80,7 +81,7 @@
 		clock-rates =
 			<0 0 0 0 384000000 0 269333333 0>;
 
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_csiphy2: qcom,csiphy@ac67000 {
@@ -116,7 +117,7 @@
 		clock-cntl-level = "turbo";
 		clock-rates =
 			<0 0 0 0 384000000 0 269333333 0>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_cci: qcom,cci@ac4a000 {
@@ -173,7 +174,7 @@
 			hw-trdhld = <6>;
 			hw-tsp = <3>;
 			cci-clk-src = <37500000>;
-			status = "ok";
+			status = "okay";
 		};
 
 		i2c_freq_400Khz: qcom,i2c_fast_mode {
@@ -188,7 +189,7 @@
 			hw-trdhld = <6>;
 			hw-tsp = <3>;
 			cci-clk-src = <37500000>;
-			status = "ok";
+			status = "okay";
 		};
 
 		i2c_freq_custom: qcom,i2c_custom_mode {
@@ -203,7 +204,7 @@
 			hw-trdhld = <6>;
 			hw-tsp = <3>;
 			cci-clk-src = <37500000>;
-			status = "ok";
+			status = "okay";
 		};
 
 		i2c_freq_1Mhz: qcom,i2c_fast_plus_mode {
@@ -218,13 +219,13 @@
 			hw-trdhld = <3>;
 			hw-tsp = <3>;
 			cci-clk-src = <37500000>;
-			status = "ok";
+			status = "okay";
 		};
 	};
 
 	qcom,cam_smmu {
 		compatible = "qcom,msm-cam-smmu";
-		status = "ok";
+		status = "okay";
 		non-fatal-fault-disabled;
 
 		msm_cam_smmu_lrme {
@@ -240,7 +241,7 @@
 					iova-region-start = <0x7400000>;
 					iova-region-len = <0x6400000>;
 					iova-region-id = <0x1>;
-					status = "ok";
+					status = "okay";
 				};
 				/* IO region is approximately 3.3 GB */
 				iova-mem-region-io {
@@ -248,7 +249,7 @@
 					iova-region-start = <0xd800000>;
 					iova-region-len = <0xd2800000>;
 					iova-region-id = <0x3>;
-					status = "ok";
+					status = "okay";
 				};
 			};
 		};
@@ -268,7 +269,7 @@
 					iova-region-start = <0x7400000>;
 					iova-region-len = <0xd8c00000>;
 					iova-region-id = <0x3>;
-					status = "ok";
+					status = "okay";
 				};
 			};
 		};
@@ -286,7 +287,7 @@
 					iova-region-start = <0x7400000>;
 					iova-region-len = <0xd8c00000>;
 					iova-region-id = <0x3>;
-					status = "ok";
+					status = "okay";
 				};
 			};
 		};
@@ -313,7 +314,7 @@
 					iova-region-start = <0x0>;
 					iova-region-len = <0x500000>;
 					iova-region-id = <0x0>;
-					status = "ok";
+					status = "okay";
 				};
 
 				iova-mem-region-shared {
@@ -323,7 +324,7 @@
 					iova-region-len = <0x9600000>;
 					iova-region-id = <0x1>;
 					iova-granularity = <0x15>;
-					status = "ok";
+					status = "okay";
 				};
 
 				iova-mem-region-secondary-heap {
@@ -332,7 +333,7 @@
 					iova-region-start = <0x10A00000>;
 					iova-region-len = <0x100000>;
 					iova-region-id = <0x4>;
-					status = "ok";
+					status = "okay";
 				};
 
 				iova-mem-region-io {
@@ -341,7 +342,7 @@
 					iova-region-start = <0x10C00000>;
 					iova-region-len = <0xCF300000>;
 					iova-region-id = <0x3>;
-					status = "ok";
+					status = "okay";
 				};
 
 				iova-mem-qdss-region {
@@ -351,7 +352,7 @@
 					iova-region-len = <0x100000>;
 					iova-region-id = <0x5>;
 					qdss-phy-addr = <0x16790000>;
-					status = "ok";
+					status = "okay";
 				};
 			};
 		};
@@ -368,7 +369,7 @@
 					iova-region-start = <0x7400000>;
 					iova-region-len = <0xd8c00000>;
 					iova-region-id = <0x3>;
-					status = "ok";
+					status = "okay";
 				};
 			};
 		};
@@ -391,7 +392,7 @@
 					iova-region-start = <0x7400000>;
 					iova-region-len = <0xd8c00000>;
 					iova-region-id = <0x3>;
-					status = "ok";
+					status = "okay";
 				};
 			};
 		};
@@ -402,7 +403,7 @@
 		compatible = "qcom,cam-cpas";
 		label = "cpas";
 		arch-compat = "cpas_top";
-		status = "ok";
+		status = "okay";
 		reg-names = "cam_cpas_top", "cam_camnoc", "core_top_csr_tcsr";
 		reg = <0xac40000 0x1000>,
 			<0xac42000 0x5000>,
@@ -477,88 +478,373 @@
 			"ife0", "ife1", "ife2", "ipe0",
 			"ipe1", "cam-cdm-intf0", "cpas-cdm0", "bps0",
 			"icp0", "jpeg-dma0", "jpeg-enc0", "fd0", "lrmecpas0";
-		client-axi-port-names =
-			"cam_hf_1", "cam_hf_2", "cam_hf_2", "cam_sf_1",
-			"cam_hf_1", "cam_hf_2", "cam_hf_2",
-			"cam_hf_1", "cam_hf_2", "cam_hf_2", "cam_sf_1",
-			"cam_sf_1", "cam_sf_1", "cam_sf_1", "cam_sf_1",
-			"cam_sf_1", "cam_sf_1", "cam_sf_1", "cam_sf_1",
-			"cam_sf_1";
-		client-bus-camnoc-based;
-		qcom,axi-port-list {
-			qcom,axi-port1 {
-				qcom,axi-port-name = "cam_hf_1";
-				qcom,axi-port-mnoc {
-					qcom,msm-bus,name = "cam_hf_1_mnoc";
-					qcom,msm-bus-vector-dyn-vote;
-					qcom,msm-bus,num-cases = <2>;
-					qcom,msm-bus,num-paths = <1>;
-					qcom,msm-bus,vectors-KBps =
-					<MSM_BUS_MASTER_CAMNOC_HF0
-					MSM_BUS_SLAVE_EBI_CH0 0 0>,
-					<MSM_BUS_MASTER_CAMNOC_HF0
-					MSM_BUS_SLAVE_EBI_CH0 0 0>;
+		/* Preserve SDM670's summed HF0, HF1 and SF bandwidth paths. */
+		camera-bus-nodes {
+			level1-nodes {
+				level-index = <1>;
+				cpas_hf1: hf1-sum {
+					cell-index = <0>;
+					node-name = "hf1-sum";
+					traffic-merge-type = <CAM_CPAS_TRAFFIC_MERGE_SUM>;
+					ib-bw-voting-needed;
+					qcom,axi-port-name = "cam_hf_1";
+					qcom,axi-port-mnoc {
+						qcom,msm-bus,name = "cam_hf_1_mnoc";
+						qcom,msm-bus-vector-dyn-vote;
+						qcom,msm-bus,num-cases = <2>;
+						qcom,msm-bus,num-paths = <1>;
+						qcom,msm-bus,vectors-KBps =
+						<MSM_BUS_MASTER_CAMNOC_HF0
+						MSM_BUS_SLAVE_EBI_CH0 0 0>,
+						<MSM_BUS_MASTER_CAMNOC_HF0
+						MSM_BUS_SLAVE_EBI_CH0 0 0>;
+					};
+					qcom,axi-port-camnoc {
+						qcom,msm-bus,name = "cam_hf_1_camnoc";
+						qcom,msm-bus-vector-dyn-vote;
+						qcom,msm-bus,num-cases = <2>;
+						qcom,msm-bus,num-paths = <1>;
+						qcom,msm-bus,vectors-KBps =
+						<MSM_BUS_MASTER_CAMNOC_HF0_UNCOMP
+						MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>,
+						<MSM_BUS_MASTER_CAMNOC_HF0_UNCOMP
+						MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>;
+					};
 				};
-				qcom,axi-port-camnoc {
-					qcom,msm-bus,name = "cam_hf_1_camnoc";
-					qcom,msm-bus-vector-dyn-vote;
-					qcom,msm-bus,num-cases = <2>;
-					qcom,msm-bus,num-paths = <1>;
-					qcom,msm-bus,vectors-KBps =
-					<MSM_BUS_MASTER_CAMNOC_HF0_UNCOMP
-					MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>,
-					<MSM_BUS_MASTER_CAMNOC_HF0_UNCOMP
-					MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>;
+				cpas_hf2: hf2-sum {
+					cell-index = <1>;
+					node-name = "hf2-sum";
+					traffic-merge-type = <CAM_CPAS_TRAFFIC_MERGE_SUM>;
+					ib-bw-voting-needed;
+					qcom,axi-port-name = "cam_hf_2";
+					qcom,axi-port-mnoc {
+						qcom,msm-bus,name = "cam_hf_2_mnoc";
+						qcom,msm-bus-vector-dyn-vote;
+						qcom,msm-bus,num-cases = <2>;
+						qcom,msm-bus,num-paths = <1>;
+						qcom,msm-bus,vectors-KBps =
+						<MSM_BUS_MASTER_CAMNOC_HF1
+						MSM_BUS_SLAVE_EBI_CH0 0 0>,
+						<MSM_BUS_MASTER_CAMNOC_HF1
+						MSM_BUS_SLAVE_EBI_CH0 0 0>;
+					};
+					qcom,axi-port-camnoc {
+						qcom,msm-bus,name = "cam_hf_2_camnoc";
+						qcom,msm-bus-vector-dyn-vote;
+						qcom,msm-bus,num-cases = <2>;
+						qcom,msm-bus,num-paths = <1>;
+						qcom,msm-bus,vectors-KBps =
+						<MSM_BUS_MASTER_CAMNOC_HF1_UNCOMP
+						MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>,
+						<MSM_BUS_MASTER_CAMNOC_HF1_UNCOMP
+						MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>;
+					};
+				};
+				cpas_sf1: sf1-sum {
+					cell-index = <2>;
+					node-name = "sf1-sum";
+					traffic-merge-type = <CAM_CPAS_TRAFFIC_MERGE_SUM>;
+					ib-bw-voting-needed;
+					qcom,axi-port-name = "cam_sf_1";
+					qcom,axi-port-mnoc {
+						qcom,msm-bus,name = "cam_sf_1_mnoc";
+						qcom,msm-bus-vector-dyn-vote;
+						qcom,msm-bus,num-cases = <2>;
+						qcom,msm-bus,num-paths = <1>;
+						qcom,msm-bus,vectors-KBps =
+						<MSM_BUS_MASTER_CAMNOC_SF
+						MSM_BUS_SLAVE_EBI_CH0 0 0>,
+						<MSM_BUS_MASTER_CAMNOC_SF
+						MSM_BUS_SLAVE_EBI_CH0 0 0>;
+					};
+					qcom,axi-port-camnoc {
+						qcom,msm-bus,name = "cam_sf_1_camnoc";
+						qcom,msm-bus-vector-dyn-vote;
+						qcom,msm-bus,num-cases = <2>;
+						qcom,msm-bus,num-paths = <1>;
+						qcom,msm-bus,vectors-KBps =
+						<MSM_BUS_MASTER_CAMNOC_SF_UNCOMP
+						MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>,
+						<MSM_BUS_MASTER_CAMNOC_SF_UNCOMP
+						MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>;
+					};
 				};
 			};
-			qcom,axi-port2 {
-				qcom,axi-port-name = "cam_hf_2";
-				qcom,axi-port-mnoc {
-					qcom,msm-bus,name = "cam_hf_2_mnoc";
-					qcom,msm-bus-vector-dyn-vote;
-					qcom,msm-bus,num-cases = <2>;
-					qcom,msm-bus,num-paths = <1>;
-					qcom,msm-bus,vectors-KBps =
-					<MSM_BUS_MASTER_CAMNOC_HF1
-					MSM_BUS_SLAVE_EBI_CH0 0 0>,
-					<MSM_BUS_MASTER_CAMNOC_HF1
-					MSM_BUS_SLAVE_EBI_CH0 0 0>;
+
+			level0-nodes {
+				level-index = <0>;
+				csiphy0-wr {
+					cell-index = <3>;
+					node-name = "csiphy0-wr";
+					client-name = "csiphy0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_hf1>;
 				};
-				qcom,axi-port-camnoc {
-					qcom,msm-bus,name = "cam_hf_2_camnoc";
-					qcom,msm-bus-vector-dyn-vote;
-					qcom,msm-bus,num-cases = <2>;
-					qcom,msm-bus,num-paths = <1>;
-					qcom,msm-bus,vectors-KBps =
-					<MSM_BUS_MASTER_CAMNOC_HF1_UNCOMP
-					MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>,
-					<MSM_BUS_MASTER_CAMNOC_HF1_UNCOMP
-					MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>;
+
+				csiphy1-wr {
+					cell-index = <4>;
+					node-name = "csiphy1-wr";
+					client-name = "csiphy1";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_hf2>;
 				};
-			};
-			qcom,axi-port3 {
-				qcom,axi-port-name = "cam_sf_1";
-				qcom,axi-port-mnoc {
-					qcom,msm-bus,name = "cam_sf_1_mnoc";
-					qcom,msm-bus-vector-dyn-vote;
-					qcom,msm-bus,num-cases = <2>;
-					qcom,msm-bus,num-paths = <1>;
-					qcom,msm-bus,vectors-KBps =
-					<MSM_BUS_MASTER_CAMNOC_SF
-					MSM_BUS_SLAVE_EBI_CH0 0 0>,
-					<MSM_BUS_MASTER_CAMNOC_SF
-					MSM_BUS_SLAVE_EBI_CH0 0 0>;
+
+				csiphy2-wr {
+					cell-index = <5>;
+					node-name = "csiphy2-wr";
+					client-name = "csiphy2";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_hf2>;
 				};
-				qcom,axi-port-camnoc {
-					qcom,msm-bus,name = "cam_sf_1_camnoc";
-					qcom,msm-bus-vector-dyn-vote;
-					qcom,msm-bus,num-cases = <2>;
-					qcom,msm-bus,num-paths = <1>;
-					qcom,msm-bus,vectors-KBps =
-					<MSM_BUS_MASTER_CAMNOC_SF_UNCOMP
-					MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>,
-					<MSM_BUS_MASTER_CAMNOC_SF_UNCOMP
-					MSM_BUS_SLAVE_CAMNOC_UNCOMP 0 0>;
+
+				cci0-wr {
+					cell-index = <6>;
+					node-name = "cci0-wr";
+					client-name = "cci0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				csid0-wr {
+					cell-index = <7>;
+					node-name = "csid0-wr";
+					client-name = "csid0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_hf1>;
+				};
+
+				csid1-wr {
+					cell-index = <8>;
+					node-name = "csid1-wr";
+					client-name = "csid1";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_hf2>;
+				};
+
+				csid2-wr {
+					cell-index = <9>;
+					node-name = "csid2-wr";
+					client-name = "csid2";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_hf2>;
+				};
+
+				ife0-wr {
+					cell-index = <10>;
+					node-name = "ife0-wr";
+					client-name = "ife0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					constituent-paths = <CAM_CPAS_PATH_DATA_IFE_LINEAR
+						CAM_CPAS_PATH_DATA_IFE_VID
+						CAM_CPAS_PATH_DATA_IFE_DISP
+						CAM_CPAS_PATH_DATA_IFE_STATS
+						CAM_CPAS_PATH_DATA_IFE_RDI0
+						CAM_CPAS_PATH_DATA_IFE_RDI1
+						CAM_CPAS_PATH_DATA_IFE_RDI2
+						CAM_CPAS_PATH_DATA_IFE_RDI3
+						CAM_CPAS_PATH_DATA_IFE_PDAF
+						CAM_CPAS_PATH_DATA_IFE_PIXEL_RAW>;
+					parent-node = <&cpas_hf1>;
+				};
+
+				ife1-wr {
+					cell-index = <11>;
+					node-name = "ife1-wr";
+					client-name = "ife1";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					constituent-paths = <CAM_CPAS_PATH_DATA_IFE_LINEAR
+						CAM_CPAS_PATH_DATA_IFE_VID
+						CAM_CPAS_PATH_DATA_IFE_DISP
+						CAM_CPAS_PATH_DATA_IFE_STATS
+						CAM_CPAS_PATH_DATA_IFE_RDI0
+						CAM_CPAS_PATH_DATA_IFE_RDI1
+						CAM_CPAS_PATH_DATA_IFE_RDI2
+						CAM_CPAS_PATH_DATA_IFE_RDI3
+						CAM_CPAS_PATH_DATA_IFE_PDAF
+						CAM_CPAS_PATH_DATA_IFE_PIXEL_RAW>;
+					parent-node = <&cpas_hf2>;
+				};
+
+				ife2-wr {
+					cell-index = <12>;
+					node-name = "ife2-wr";
+					client-name = "ife2";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					constituent-paths = <CAM_CPAS_PATH_DATA_IFE_LINEAR
+						CAM_CPAS_PATH_DATA_IFE_VID
+						CAM_CPAS_PATH_DATA_IFE_DISP
+						CAM_CPAS_PATH_DATA_IFE_STATS
+						CAM_CPAS_PATH_DATA_IFE_RDI0
+						CAM_CPAS_PATH_DATA_IFE_RDI1
+						CAM_CPAS_PATH_DATA_IFE_RDI2
+						CAM_CPAS_PATH_DATA_IFE_RDI3
+						CAM_CPAS_PATH_DATA_IFE_PDAF
+						CAM_CPAS_PATH_DATA_IFE_PIXEL_RAW>;
+					parent-node = <&cpas_hf2>;
+				};
+
+				ipe0-rd {
+					cell-index = <13>;
+					node-name = "ipe0-rd";
+					client-name = "ipe0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					constituent-paths = <CAM_CPAS_PATH_DATA_IPE_RD_IN
+						CAM_CPAS_PATH_DATA_IPE_RD_REF>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				ipe0-wr {
+					cell-index = <14>;
+					node-name = "ipe0-wr";
+					client-name = "ipe0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					constituent-paths = <CAM_CPAS_PATH_DATA_IPE_WR_VID
+						CAM_CPAS_PATH_DATA_IPE_WR_DISP
+						CAM_CPAS_PATH_DATA_IPE_WR_REF>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				ipe1-rd {
+					cell-index = <15>;
+					node-name = "ipe1-rd";
+					client-name = "ipe1";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					constituent-paths = <CAM_CPAS_PATH_DATA_IPE_RD_IN
+						CAM_CPAS_PATH_DATA_IPE_RD_REF>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				ipe1-wr {
+					cell-index = <16>;
+					node-name = "ipe1-wr";
+					client-name = "ipe1";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					constituent-paths = <CAM_CPAS_PATH_DATA_IPE_WR_VID
+						CAM_CPAS_PATH_DATA_IPE_WR_DISP
+						CAM_CPAS_PATH_DATA_IPE_WR_REF>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				cam-cdm-intf0-rd {
+					cell-index = <17>;
+					node-name = "cam-cdm-intf0-rd";
+					client-name = "cam-cdm-intf0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				cpas-cdm0-rd {
+					cell-index = <18>;
+					node-name = "cpas-cdm0-rd";
+					client-name = "cpas-cdm0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				bps0-wr {
+					cell-index = <19>;
+					node-name = "bps0-wr";
+					client-name = "bps0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				icp0-rd {
+					cell-index = <20>;
+					node-name = "icp0-rd";
+					client-name = "icp0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				jpeg-dma0-rd {
+					cell-index = <21>;
+					node-name = "jpeg-dma0-rd";
+					client-name = "jpeg-dma0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				jpeg-dma0-wr {
+					cell-index = <22>;
+					node-name = "jpeg-dma0-wr";
+					client-name = "jpeg-dma0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				jpeg-enc0-rd {
+					cell-index = <23>;
+					node-name = "jpeg-enc0-rd";
+					client-name = "jpeg-enc0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				jpeg-enc0-wr {
+					cell-index = <24>;
+					node-name = "jpeg-enc0-wr";
+					client-name = "jpeg-enc0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				fd0-rd {
+					cell-index = <25>;
+					node-name = "fd0-rd";
+					client-name = "fd0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				fd0-wr {
+					cell-index = <26>;
+					node-name = "fd0-wr";
+					client-name = "fd0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				lrmecpas0-rd {
+					cell-index = <27>;
+					node-name = "lrmecpas0-rd";
+					client-name = "lrmecpas0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_READ>;
+					parent-node = <&cpas_sf1>;
+				};
+
+				lrmecpas0-wr {
+					cell-index = <28>;
+					node-name = "lrmecpas0-wr";
+					client-name = "lrmecpas0";
+					traffic-data = <CAM_CPAS_PATH_DATA_ALL>;
+					traffic-transaction-type = <CAM_CPAS_TRANSACTION_WRITE>;
+					parent-node = <&cpas_sf1>;
 				};
 			};
 		};
@@ -574,7 +860,7 @@
 			"jpegenc",
 			"fd",
 			"lrmecdm";
-		status = "ok";
+		status = "okay";
 	};
 
 	qcom,cpas-cdm0@ac48000 {
@@ -601,13 +887,13 @@
 		clock-rates = <0 0 0 0 0>;
 		clock-cntl-level = "svs";
 		cdm-client-names = "ife";
-		status = "ok";
+		status = "okay";
 	};
 
 	qcom,cam-isp {
 		compatible = "qcom,cam-isp";
 		arch-compat = "ife";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_csid0: qcom,csid0@acb3000 {
@@ -652,7 +938,7 @@
 			<0 0 0 0 0 0 538000000 0 0 0 600000000 0 0>;
 		clock-cntl-level = "svs", "turbo";
 		src-clock-name = "ife_csid_clk_src";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_vfe0: qcom,vfe0@acaf000 {
@@ -693,7 +979,7 @@
 		clock-names-option =  "ife_dsp_clk";
 		clocks-option = <&clock_camcc CAM_CC_IFE_0_DSP_CLK>;
 		clock-rates-option = <600000000>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_csid1: qcom,csid1@acba000 {
@@ -738,7 +1024,7 @@
 			<0 0 0 0 0 0 538000000 0 0 0 600000000 0 0>;
 		clock-cntl-level = "svs", "turbo";
 		src-clock-name = "ife_csid_clk_src";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_vfe1: qcom,vfe1@acb6000 {
@@ -779,7 +1065,7 @@
 		clock-names-option =  "ife_dsp_clk";
 		clocks-option = <&clock_camcc CAM_CC_IFE_1_DSP_CLK>;
 		clock-rates-option = <600000000>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_csid_lite: qcom,csid-lite@acc8000 {
@@ -821,7 +1107,7 @@
 			<0 0 0 0 0 0 538000000 0 0 0 600000000 0>;
 		clock-cntl-level = "svs", "turbo";
 		src-clock-name = "ife_csid_clk_src";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_vfe_lite: qcom,vfe-lite@acc4000 {
@@ -856,7 +1142,7 @@
 			<0 0 0 0 0 0 600000000 0>;
 		clock-cntl-level = "svs", "svs_l1", "turbo";
 		src-clock-name = "ife_clk_src";
-		status = "ok";
+		status = "okay";
 	};
 
 	qcom,cam-icp {
@@ -868,7 +1154,7 @@
 		num-a5 = <1>;
 		num-ipe = <2>;
 		num-bps = <1>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_a5: qcom,a5@ac00000 {
@@ -906,7 +1192,7 @@
 		clock-cntl-level = "svs", "turbo";
 		fw_name = "CAMERA_ICP.elf";
 		ubwc-cfg = <0x73 0x1CF>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_ipe0: qcom,ipe0 {
@@ -936,7 +1222,7 @@
 			<0 0 0 0 600000000>;
 		clock-cntl-level = "svs",
 			"svs_l1", "nominal", "turbo";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_ipe1: qcom,ipe1 {
@@ -966,7 +1252,7 @@
 			<0 0 0 0 600000000>;
 		clock-cntl-level = "svs",
 			"svs_l1", "nominal", "turbo";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_bps: qcom,bps {
@@ -996,7 +1282,7 @@
 			<0 0 0 0 600000000>;
 		clock-cntl-level = "svs",
 			"svs_l1", "nominal", "turbo";
-		status = "ok";
+		status = "okay";
 	};
 
 	qcom,cam-jpeg {
@@ -1005,7 +1291,7 @@
 			"qcom,jpegdma";
 		num-jpeg-enc = <1>;
 		num-jpeg-dma = <1>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_jpeg_enc: qcom,jpegenc@ac4e000 {
@@ -1036,7 +1322,7 @@
 		clock-rates = <0 0 0 0 0 600000000 0>;
 		src-clock-name = "jpegenc_clk_src";
 		clock-cntl-level = "nominal";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_jpeg_dma: qcom,jpegdma@0xac52000{
@@ -1067,14 +1353,14 @@
 		clock-rates = <0 0 0 0 0 600000000 0>;
 		src-clock-name = "jpegdma_clk_src";
 		clock-cntl-level = "nominal";
-		status = "ok";
+		status = "okay";
 	};
 
 	qcom,cam-fd {
 		compatible = "qcom,cam-fd";
 		compat-hw-name = "qcom,fd";
 		num-fd = <1>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_fd: qcom,fd@ac5a000 {
@@ -1110,13 +1396,13 @@
 			<0 0 0 0 0 400000000 0 0>,
 			<0 0 0 0 0 538000000 0 0>,
 			<0 0 0 0 0 600000000 0 0>;
-		status = "ok";
+		status = "okay";
 	};
 
 	qcom,cam-lrme {
 		compatible = "qcom,cam-lrme";
 		arch-compat = "lrme";
-		status = "ok";
+		status = "okay";
 	};
 
 	cam_lrme: qcom,lrme@ac6b000 {
@@ -1149,6 +1435,6 @@
 			<0 0 0 0 0 400000000 400000000>;
 		clock-cntl-level = "lowsvs", "svs", "svs_l1", "turbo";
 		src-clock-name = "lrme_clk_src";
-		status = "ok";
+		status = "okay";
 	};
 };
