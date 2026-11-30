@@ -1312,7 +1312,7 @@
 		};
 
 		slv_qhs_emmc_cfg:slv-qhs-emmc-cfg {
-			cell-id = <MSM_BUS_SLAVE_EMMC_CFG>;
+			cell-id = <782>;
 			label = "slv-qhs-emmc-cfg";
 			qcom,buswidth = <4>;
 			qcom,agg-ports = <1>;
