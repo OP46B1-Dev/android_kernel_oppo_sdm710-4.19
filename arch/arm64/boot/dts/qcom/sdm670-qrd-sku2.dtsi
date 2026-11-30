@@ -5,9 +5,6 @@
 #include "sdm670-audio-overlay.dtsi"
 #include "sdm670-qrd.dtsi"
 
-&dsi_dual_nt36850_truly_cmd_display {
-	/delete-property/ qcom,dsi-display-active;
-};
 
 &dsi_hx8399_truly_cmd {
 	qcom,panel-supply-entries = <&dsi_panel_pwr_supply>;
@@ -20,6 +17,6 @@
 	qcom,platform-te-gpio = <&tlmm 10 0>;
 };
 
-&dsi_hx8399_truly_cmd_display {
-	qcom,dsi-display-active;
+&sde_dsi {
+	qcom,dsi-default-panel = <&dsi_hx8399_truly_cmd>;
 };

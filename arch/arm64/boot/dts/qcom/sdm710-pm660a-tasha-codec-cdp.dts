@@ -11,15 +11,11 @@
 
 / {
 	model = "Qualcomm Technologies, Inc. SDM710 PM660 + PM660A Tasha Codec CDP";
-	compatible = "qcom,sdm670-cdp", "qcom,sdm670", "qcom,cdp";
+	compatible = "qcom,sdm710-cdp", "qcom,sdm710", "qcom,sdm670", "qcom,cdp";
 	qcom,board-id = <1 5>;
 	qcom,pmic-id = <0x0001001b 0x0001011a 0x0 0x0>,
 		       <0x0001001b 0x0002001a 0x0 0x0>,
 		       <0x0001001b 0x0202001a 0x0 0x0>;
-};
-
-&dsi_dual_nt35597_truly_video_display {
-	/delete-property/ qcom,dsi-display-active;
 };
 
 &dsi_panel_pwr_supply_labibb_amoled {
@@ -51,9 +47,6 @@
 	};
 };
 
-&dsi_rm67195_amoled_fhd_cmd_display {
-	qcom,dsi-display-active;
-	lab-supply = <&lab_regulator>;
-	ibb-supply = <&ibb_regulator>;
-	oledb-supply = <&pm660a_oledb>;
+&sde_dsi {
+	qcom,dsi-default-panel = <&dsi_rm67195_amoled_fhd_cmd>;
 };

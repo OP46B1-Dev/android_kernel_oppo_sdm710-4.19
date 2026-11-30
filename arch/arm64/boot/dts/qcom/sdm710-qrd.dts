@@ -10,7 +10,7 @@
 
 / {
 	model = "Qualcomm Technologies, Inc. SDM710 PM660 + PM660L QRD";
-	compatible = "qcom,sdm670-qrd", "qcom,sdm670", "qcom,qrd";
+	compatible = "qcom,sdm710-qrd", "qcom,sdm710", "qcom,sdm670", "qcom,qrd";
 	qcom,board-id = <0x0002000b 0>;
 	qcom,pmic-id = <0x0001001b 0x0101011a 0x0 0x0>,
 		       <0x0001001b 0x0102001a 0x0 0x0>,

@@ -232,55 +232,32 @@
 
 &pm660_1 {
 	pm660_haptics: qcom,haptics@c000 {
-		compatible = "qcom,qpnp-haptics";
-		reg = <0xc000 0x100>;
-		interrupts = <0x1 0xc0 0x0 IRQ_TYPE_EDGE_BOTH>,
-			     <0x1 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
-		interrupt-names = "hap-sc-irq", "hap-play-irq";
-		qcom,pmic-revid = <&pm660_revid>;
-		qcom,pmic-misc = <&pm660_misc>;
-		qcom,misc-clk-trim-error-reg = <0xf3>;
-		qcom,actuator-type = <0>;
-		qcom,play-mode = "direct";
+		compatible = "qcom,pm660-haptics";
+		qcom,actuator-type = "lra";
 		qcom,vmax-mv = <3200>;
-		qcom,ilim-ma = <800>;
-		qcom,sc-dbc-cycles = <8>;
-		qcom,wave-play-rate-us = <6667>;
-		qcom,en-brake;
-		qcom,lra-high-z = "opt0";
-		qcom,lra-auto-res-mode = "qwd";
-		qcom,lra-res-cal-period = <4>;
+		qcom,play-rate-us = <6667>;
+		qcom,lra-auto-resonance-mode = "qwd";
 	};
 };
 
 &pm660l_3 {
 	pm660l_wled: qcom,leds@d800 {
-		compatible = "qcom,qpnp-wled";
+		compatible = "qcom,pm660l-spmi-wled";
 		reg = <0xd800 0x100>,
 			<0xd900 0x100>;
-		reg-names = "qpnp-wled-ctrl-base",
-				"qpnp-wled-sink-base";
+		reg-names = "wled-ctrl-base",
+				"wled-sink-base";
 		interrupts = <0x3 0xd8 0x1 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "ovp-irq";
-		linux,name = "wled";
-		linux,default-trigger = "bkl-trigger";
-		qcom,fdbk-output = "auto";
-		qcom,vref-uv = <127500>;
-		qcom,switch-freq-khz = <800>;
-		qcom,ovp-mv = <29600>;
-		qcom,ilim-ma = <970>;
-		qcom,boost-duty-ns = <26>;
-		qcom,mod-freq-khz = <9600>;
-		qcom,dim-mode = "hybrid";
-		qcom,hyb-thres = <625>;
-		qcom,sync-dly-us = <800>;
-		qcom,fs-curr-ua = <25000>;
-		qcom,cons-sync-write-delay-us = <1000>;
-		qcom,led-strings-list = [00 01 02];
-		qcom,loop-auto-gm-en;
+		label = "wled";
+		qcom,ovp = <29600>;
+		qcom,boost-current-limit = <970>;
+		qcom,fs-current-limit = <25000>;
+		qcom,string-cfg = <7>;
+		qcom,sync-dly = <800>;
 		qcom,pmic-revid = <&pm660l_revid>;
-		qcom,auto-calibration-enable;
-		status = "ok";
+		qcom,auto-calibration;
+		status = "okay";
 	};
 
 	pm660l_lcdb: qpnp-lcdb@ec00 {
@@ -371,14 +348,18 @@
 &pm660_pdphy {
 	vbus-supply = <&smb2_vbus>;
 	vconn-supply = <&smb2_vconn>;
+	qcom,no-usb3-dp-concurrency;
+	qcom,pd-20-source-only;
 };
 
+#ifndef SDM670_RUMI_NO_CONNECTOR
 &usb0 {
 	extcon = <&pm660_pdphy>, <&pm660_pdphy>, <&eud>,
 					<&pm660_charger>, <&pm660_charger>;
 	vbus_dwc3-supply = <&smb2_vbus>;
 	qcom,no-vbus-vote-with-type-C;
 };
+#endif
 
 &thermal_zones {
 	xo-therm-step {
