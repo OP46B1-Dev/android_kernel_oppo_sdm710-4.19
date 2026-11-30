@@ -214,7 +214,7 @@
 		status = "okay";
 		compatible = "qcom,msm-sdw-codec";
 		reg = <0x62ec1000 0x0>;
-		interrupts = <0 88 0>;
+		interrupts = <GIC_SPI 88 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "swr_master_irq";
 		qcom,cdc-sdw-gpios = <&cdc_sdw_gpios>;
 
