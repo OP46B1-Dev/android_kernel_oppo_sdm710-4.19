@@ -12,6 +12,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
+#include <linux/clk.h>
 #include <linux/clk-provider.h>
 #include <linux/regmap.h>
 #include <linux/reset-controller.h>
@@ -1950,17 +1951,11 @@ static const struct qcom_cc_desc cam_cc_sdm845_desc = {
 	.config = &cam_cc_sdm845_regmap_config,
 	.clks = cam_cc_sdm845_clocks,
 	.num_clks = ARRAY_SIZE(cam_cc_sdm845_clocks),
+	/* Child OPP tables are built as each clock is registered. */
+	.first_clk = CAM_CC_PLL0,
 	.resets = cam_cc_sdm845_resets,
 	.num_resets = ARRAY_SIZE(cam_cc_sdm845_resets),
 };
-
-static const struct of_device_id cam_cc_sdm845_match_table[] = {
-	{ .compatible = "qcom,cam_cc-sdm845" },
-	{ .compatible = "qcom,cam_cc-sdm845-v2" },
-	{ .compatible = "qcom,cam_cc-sdm670" },
-	{ }
-};
-MODULE_DEVICE_TABLE(of, cam_cc_sdm845_match_table);
 
 static void cam_cc_sdm845_fixup_sdm845v2(void)
 {
@@ -2070,27 +2065,26 @@ static void cam_cc_sdm845_fixup_sdm670(void)
 		80000000;
 }
 
-static int cam_cc_sdm845_fixup(struct platform_device *pdev)
-{
-	const char *compat = NULL;
-	int compatlen = 0;
-
-	compat = of_get_property(pdev->dev.of_node, "compatible", &compatlen);
-	if (!compat || (compatlen <= 0))
-		return -EINVAL;
-
-	if (!strcmp(compat, "qcom,cam_cc-sdm845-v2"))
-		cam_cc_sdm845_fixup_sdm845v2();
-	else if (!strcmp(compat, "qcom,cam_cc-sdm670"))
-		cam_cc_sdm845_fixup_sdm670();
-
-	return 0;
-}
+static const struct of_device_id cam_cc_sdm845_match_table[] = {
+	{ .compatible = "qcom,cam_cc-sdm845" },
+	{ .compatible = "qcom,cam_cc-sdm845-v2",
+	  .data = cam_cc_sdm845_fixup_sdm845v2 },
+	{ .compatible = "qcom,cam_cc-sdm670",
+	  .data = cam_cc_sdm845_fixup_sdm670 },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, cam_cc_sdm845_match_table);
 
 static int cam_cc_sdm845_probe(struct platform_device *pdev)
 {
 	struct regmap *regmap;
+	struct clk *xo;
+	void (*fixup)(void);
 	int ret = 0;
+
+	xo = devm_clk_get_optional(&pdev->dev, "xo");
+	if (IS_ERR(xo))
+		return PTR_ERR(xo);
 
 	regmap = qcom_cc_map(pdev, &cam_cc_sdm845_desc);
 	if (IS_ERR(regmap)) {
@@ -2114,9 +2108,9 @@ static int cam_cc_sdm845_probe(struct platform_device *pdev)
 		return PTR_ERR(vdd_mx.regulator[0]);
 	}
 
-	ret = cam_cc_sdm845_fixup(pdev);
-	if (ret)
-		return ret;
+	fixup = of_device_get_match_data(&pdev->dev);
+	if (fixup)
+		fixup();
 
 	clk_fabia_pll_configure(&cam_cc_pll0, regmap, &cam_cc_pll0_config);
 	clk_fabia_pll_configure(&cam_cc_pll1, regmap, &cam_cc_pll1_config);

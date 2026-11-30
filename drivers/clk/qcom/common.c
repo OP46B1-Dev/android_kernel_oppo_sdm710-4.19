@@ -238,6 +238,7 @@ int qcom_cc_really_probe(struct platform_device *pdev,
 	size_t num_hwclks = desc->num_hwclks;
 	struct clk_regmap **rclks = desc->clks;
 	struct clk_hw **hwclks = desc->hwclks;
+	size_t id = desc->first_clk;
 
 	cc = devm_kzalloc(dev, sizeof(*cc), GFP_KERNEL);
 	if (!cc)
@@ -287,11 +288,13 @@ int qcom_cc_really_probe(struct platform_device *pdev,
 			return ret;
 	}
 
-	for (i = 0; i < num_clks; i++) {
-		if (!rclks[i])
+	for (i = 0; i < num_clks; i++, id++) {
+		if (id == num_clks)
+			id = 0;
+		if (!rclks[id])
 			continue;
 
-		ret = devm_clk_register_regmap(dev, rclks[i]);
+		ret = devm_clk_register_regmap(dev, rclks[id]);
 		if (ret)
 			return ret;
 	}

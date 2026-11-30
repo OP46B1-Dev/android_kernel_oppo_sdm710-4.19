@@ -4,14 +4,19 @@ Qualcomm Technologies, Inc. Camera Clock & Reset Controller Binding
 Required properties :
 - compatible: must contain "qcom,camcc-sm8150", "qcom,camcc-sm8150-v2",
 		"qcom,camcc-kona", "qcom,camcc-kona-v2" or "qcom,lito-camcc"
-		or "qcom,lito-camcc-v2" or "qcom,lagoon-camcc".
+		or "qcom,lito-camcc-v2" or "qcom,lagoon-camcc", or one of
+		"qcom,cam_cc-sdm670", "qcom,cam_cc-sdm845", "qcom,cam_cc-sdm845-v2".
 - reg: shall contain base register location and length.
 - reg-names: names of registers listed in the same order as in
 	     the reg property.
-- clock-names: Shall contain "cfg_ahb_clk"
-- clocks: phandle + clock reference to the GCC AHB clock.
+- clock-names: "xo" on SDM670/SDM710, "cfg_ahb_clk" on controllers that
+		use the GCC AHB input.
+- clocks: phandle + clock reference for the named input.
 - vdd_<rail>-supply: The logic rail supply.
 - #clock-cells: shall contain 1.
+
+On SDM670, SDM710 and SDM845, supply both vdd_cx-supply and vdd_mx-supply.
+Use #reset-cells = <1> for the camera block resets.
 
 Example:
 	clock_camcc: qcom,camcc@ad00000 {

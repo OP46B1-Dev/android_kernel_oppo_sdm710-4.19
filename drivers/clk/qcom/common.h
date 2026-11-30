@@ -28,6 +28,7 @@ struct qcom_cc_desc {
 	struct clk_regmap **clks;
 	struct clk_hw **hwclks;
 	size_t num_clks;
+	size_t first_clk;
 	size_t num_hwclks;
 	const struct qcom_reset_map *resets;
 	size_t num_resets;
