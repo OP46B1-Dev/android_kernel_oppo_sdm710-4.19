@@ -6,10 +6,7 @@
 #include "sdm670-pmic-overlay.dtsi"
 #include "sdm670-sde-display.dtsi"
 #include "sdm670-camera-sensor-mtp.dtsi"
-
-&qupv3_se10_i2c {
-#include "smb1355.dtsi"
-};
+#include "sdm670-smb1355.dtsi"
 
 &ufsphy_mem {
 	compatible = "qcom,ufs-phy-qmp-v3";
@@ -20,7 +17,7 @@
 	vdda-phy-max-microamp = <62900>;
 	vdda-pll-max-microamp = <18300>;
 
-	status = "ok";
+	status = "okay";
 };
 
 &ufshc_mem {
@@ -35,7 +32,7 @@
 	qcom,vddp-ref-clk-supply = <&pm660_l1>;
 	qcom,vddp-ref-clk-max-microamp = <100>;
 
-	status = "ok";
+	status = "okay";
 };
 
 &pm660l_switch1 {
@@ -49,7 +46,7 @@
 };
 
 &qupv3_se12_2uart {
-	status = "ok";
+	status = "okay";
 };
 
 &qupv3_se8_spi {
@@ -57,7 +54,7 @@
 };
 
 &qupv3_se3_i2c {
-	status = "ok";
+	status = "okay";
 	nq@28 {
 		compatible = "qcom,nq-nci";
 		reg = <0x28>;
@@ -81,11 +78,11 @@
 };
 
 &qupv3_se10_i2c {
-	status = "ok";
+	status = "okay";
 };
 
 &qupv3_se6_4uart {
-	status = "ok";
+	status = "okay";
 };
 
 &sdhc_1 {
@@ -103,7 +100,7 @@
 	pinctrl-0 = <&sdc1_clk_on  &sdc1_cmd_on &sdc1_data_on &sdc1_rclk_on>;
 	pinctrl-1 = <&sdc1_clk_off &sdc1_cmd_off &sdc1_data_off &sdc1_rclk_off>;
 
-	status = "ok";
+	status = "okay";
 };
 
 &sdhc_2 {
@@ -121,7 +118,7 @@
 
 	cd-gpios = <&tlmm 96 0x1>;
 
-	status = "ok";
+	status = "okay";
 };
 
 &vendor {
@@ -139,51 +136,6 @@
 
 &pm660_charger {
 	qcom,battery-data = <&mtp_batterydata>;
-};
-
-&tlmm {
-	smb_int_default: smb_int_default {
-		mux {
-			pins = "gpio54";
-			function = "gpio";
-		};
-		config {
-			pins = "gpio54";
-			drive-strength = <2>;
-			bias-pull-up;
-			input-enable;
-		};
-	};
-};
-
-&smb1355_0 {
-	pinctrl-names = "default";
-	pinctrl-0 = <&smb_int_default
-			&smb_shutdown_default>;
-	interrupt-parent = <&tlmm>;
-	interrupts = <54 IRQ_TYPE_LEVEL_LOW>;
-	smb1355_charger_0: qcom,smb1355-charger@1000 {
-		io-channels = <&pm660_rradc 2>,
-				<&pm660_rradc 12>;
-		io-channel-names = "charger_temp",
-				"charger_temp_max";
-		status ="ok";
-	};
-};
-
-&smb1355_1 {
-	pinctrl-names = "default";
-	pinctrl-0 = <&smb_int_default
-			&smb_shutdown_default>;
-	interrupt-parent = <&tlmm>;
-	interrupts = <54 IRQ_TYPE_LEVEL_LOW>;
-	smb1355_charger_1: qcom,smb1355-charger@1000 {
-		io-channels = <&pm660_rradc 2>,
-				<&pm660_rradc 12>;
-		io-channel-names = "charger_temp",
-				"charger_temp_max";
-		status ="ok";
-	};
 };
 
 &soc {
@@ -362,8 +314,8 @@
 	qcom,mdss-dsi-mode-sel-gpio-state = "single_port";
 };
 
-&dsi_dual_nt35597_truly_video_display {
-	qcom,dsi-display-active;
+&sde_dsi {
+	qcom,dsi-default-panel = <&dsi_dual_nt35597_truly_video>;
 };
 
 &pm660l_wled {

@@ -9,7 +9,7 @@
 #include "sdm670-int-cdc-usbc-audio-overlay.dtsi"
 / {
 	model = "Qualcomm Technologies, Inc. SDM710 PM660 + PM660L, USB-C Audio, CDP";
-	compatible = "qcom,sdm670-cdp", "qcom,sdm670", "qcom,cdp";
+	compatible = "qcom,sdm710-cdp", "qcom,sdm710", "qcom,sdm670", "qcom,cdp";
 	qcom,board-id = <1 2>;
 	qcom,pmic-id = <0x0001001b 0x0101011a 0x0 0x0>,
 		       <0x0001001b 0x0102001a 0x0 0x0>,
