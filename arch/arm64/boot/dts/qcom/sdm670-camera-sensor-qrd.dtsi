@@ -57,6 +57,8 @@
 		regulator-max-microvolt = <1200000>;
 		regulator-enable-ramp-delay = <233>;
 		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&camera1_dvdd_en_default>;
 		gpio = <&pm660l_gpios 4 0>;
 		vin-supply = <&pm660_s6>;
 	};
@@ -93,6 +95,8 @@
 		regulator-max-microvolt = <1200000>;
 		regulator-enable-ramp-delay = <233>;
 		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&camera0_dvdd_en_default>;
 		gpio = <&pm660l_gpios 3 0>;
 		vin-supply = <&pm660_s6>;
 	};
@@ -472,24 +476,10 @@
 	};
 };
 
-&pm660l_gpios {
-	gpio@c300 { /* GPIO4 -CAMERA SENSOR 1/2 VDIG*/
-		qcom,mode = <1>;                /* Output */
-		qcom,pull = <5>;                /* No Pull */
-		qcom,vin-sel = <0>;             /* VIN1 GPIO_LV */
-		qcom,src-sel = <0>;             /* GPIO */
-		qcom,invert = <0>;              /* Invert */
-		qcom,master-en = <1>;           /* Enable GPIO */
-		status = "okay";
-	};
+&camera0_dvdd_en_default {
+	bias-disable;
+};
 
-	gpio@c200 { /* GPIO3 -CAMERA SENSOR 0 VDIG*/
-		qcom,mode = <1>;                /* Output */
-		qcom,pull = <5>;                /* No Pull */
-		qcom,vin-sel = <0>;             /* VIN1 GPIO_LV */
-		qcom,src-sel = <0>;             /* GPIO */
-		qcom,invert = <0>;              /* Invert */
-		qcom,master-en = <1>;           /* Enable GPIO */
-		status = "okay";
-	};
+&camera1_dvdd_en_default {
+	bias-disable;
 };
