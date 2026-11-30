@@ -3,6 +3,7 @@
  * Copyright (c) 2017-2019, The Linux Foundation. All rights reserved.
  */
 #include <dt-bindings/clock/mdss-10nm-pll-clk.h>
+#include <dt-bindings/clock/qcom,dispcc-sdm845.h>
 
 &soc {
 	mdss_mdp: qcom,mdss_mdp@ae00000 {
@@ -123,7 +124,6 @@
 		qcom,sde-ubwc-version = <0x200>;
 		qcom,sde-smart-panel-align-mode = <0xc>;
 		qcom,sde-panic-per-pipe;
-		qcom,sde-has-cdp;
 		qcom,sde-has-src-split;
 		qcom,sde-has-dim-layer;
 		qcom,sde-has-idle-pc;
@@ -188,11 +188,6 @@
 		qcom,sde-cdp-setting = <1 1>, <1 0>;
 
 		qcom,sde-inline-rotator = <&mdss_rotator 0>;
-		qcom,sde-inline-rot-xin = <10 11>;
-		qcom,sde-inline-rot-xin-type = "sspp", "wb";
-
-		/* offsets are relative to "mdp_phys + qcom,sde-off */
-		qcom,sde-inline-rot-clk-ctrl = <0x2bc 0x8>, <0x2bc 0xc>;
 
 		qcom,sde-reg-dma-off = <0>;
 		qcom,sde-reg-dma-version = <0x1>;
@@ -571,8 +566,8 @@
 			 <&mdss_dp_pll DP_PHY_PLL_VCO_DIV_CLK>;
 		clock-names = "core_aux_clk", "core_usb_ref_clk_src",
 			"core_usb_ref_clk", "core_usb_cfg_ahb_clk",
-			"core_usb_pipe_clk", "ctrl_link_clk",
-			"ctrl_link_iface_clk", "ctrl_pixel_clk",
+			"core_usb_pipe_clk", "link_clk",
+			"link_iface_clk", "strm0_pixel_clk",
 			"crypto_clk", "pixel_clk_rcg", "pixel_parent";
 
 		qcom,aux-cfg0-settings = [20 00];
@@ -614,6 +609,60 @@
 				qcom,supply-enable-load = <36000>;
 				qcom,supply-disable-load = <32>;
 			};
+		};
+	};
+};
+
+&mdss_dsi0 {
+	refgen-supply = <&refgen>;
+
+	qcom,core-supply-entries {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,core-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "refgen";
+			qcom,supply-min-voltage = <0>;
+			qcom,supply-max-voltage = <0>;
+			qcom,supply-enable-load = <0>;
+			qcom,supply-disable-load = <0>;
+		};
+	};
+};
+
+&mdss_dsi1 {
+	refgen-supply = <&refgen>;
+
+	qcom,core-supply-entries {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,core-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "refgen";
+			qcom,supply-min-voltage = <0>;
+			qcom,supply-max-voltage = <0>;
+			qcom,supply-enable-load = <0>;
+			qcom,supply-disable-load = <0>;
+		};
+	};
+};
+
+&sde_dp {
+	refgen-supply = <&refgen>;
+
+	qcom,core-supply-entries {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,core-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "refgen";
+			qcom,supply-min-voltage = <0>;
+			qcom,supply-max-voltage = <0>;
+			qcom,supply-enable-load = <0>;
+			qcom,supply-disable-load = <0>;
 		};
 	};
 };
