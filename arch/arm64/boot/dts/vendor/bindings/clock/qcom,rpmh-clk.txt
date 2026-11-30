@@ -7,6 +7,7 @@ other hardware subsystems via RSC to control clocks.
 
 Required properties :
 - compatible : Shall contain one of the following:
+		"qcom,sdm670-rpmh-clk"
 		"qcom,kona-rpmh-clk",
 		"qcom,sdm845-rpmh-clk"
 		"qcom,lito-rpmh-clk"

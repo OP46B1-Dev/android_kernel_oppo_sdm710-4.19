@@ -2,7 +2,8 @@ Qualcomm Technologies, Inc. Always On Processor Clock controller Binding
 ------------------------------------------------------------------------
 
 Required properties :
-- compatible : must be "qcom,aop-qmp-clk"
+- compatible : "qcom,aop-qmp-clk-v1" on controllers without the QDSS
+		always-on clock, or "qcom,aop-qmp-clk".
 - #clock-cells : must contain 1
 - mboxes : list of QMP mailbox phandle and channel identifier tuples.
 - mbox-names: List of identifier strings for each mailbox channel.
