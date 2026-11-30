@@ -43,6 +43,8 @@
 #define MAX_NR_GPIO 300
 #define PS_HOLD_OFFSET 0x820
 #define QUP_MASK       GENMASK(5, 0)
+/* SoC tables use -1 for absent register bits in five-bit fields. */
+#define MSM_NO_PIN_BIT 0x1f
 
 /**
  * struct msm_pinctrl - state for a pinctrl-msm device
@@ -216,7 +218,14 @@ static int msm_config_reg(struct msm_pinctrl *pctrl,
 		*mask = 7;
 		break;
 	case PIN_CONFIG_OUTPUT:
+		if (g->out_bit == MSM_NO_PIN_BIT)
+			return -ENOTSUPP;
+		*bit = g->oe_bit;
+		*mask = 1;
+		break;
 	case PIN_CONFIG_INPUT_ENABLE:
+		if (g->oe_bit == MSM_NO_PIN_BIT)
+			return -ENOTSUPP;
 		*bit = g->oe_bit;
 		*mask = 1;
 		break;
@@ -292,12 +301,12 @@ static int msm_config_group_get(struct pinctrl_dev *pctldev,
 		arg = msm_regval_to_drive(arg);
 		break;
 	case PIN_CONFIG_OUTPUT:
-		/* Pin is not output */
-		if (!arg)
+		if (g->oe_bit != MSM_NO_PIN_BIT && !arg)
 			return -EINVAL;
 
 		val = readl(pctrl->regs + g->io_reg);
-		arg = !!(val & BIT(g->in_bit));
+		bit = g->oe_bit == MSM_NO_PIN_BIT ? g->out_bit : g->in_bit;
+		arg = !!(val & BIT(bit));
 		break;
 	case PIN_CONFIG_INPUT_ENABLE:
 		/* Pin is output */
@@ -377,6 +386,9 @@ static int msm_config_group_set(struct pinctrl_dev *pctldev,
 				val &= ~BIT(g->out_bit);
 			writel(val, pctrl->regs + g->io_reg);
 			raw_spin_unlock_irqrestore(&pctrl->lock, flags);
+
+			if (g->oe_bit == MSM_NO_PIN_BIT)
+				continue;
 
 			/* enable output */
 			arg = 1;
