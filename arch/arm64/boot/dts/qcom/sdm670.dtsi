@@ -14,6 +14,7 @@
 #include <dt-bindings/soc/qcom,rpmh-rsc.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator-levels.h>
 #include <dt-bindings/clock/qcom,aop-qmp.h>
+#include <dt-bindings/msm/msm-bus-ids.h>
 
 #define MHZ_TO_MBPS(mhz, w) ((mhz * 1000000 * w) / (1024 * 1024))
 
@@ -471,7 +472,7 @@
 					type = "ext4";
 					mnt_flags = "ro,barrier=1,discard";
 					fsmgr_flags = "wait,slotselect,avb";
-					status = "ok";
+					status = "okay";
 				};
 			};
 		};
@@ -661,7 +662,7 @@
 
 #include "sdm670-smp2p.dtsi"
 
-#include "msm-rdbg.dtsi"
+#include "../vendor/qcom/msm-rdbg.dtsi"
 
 #include "sdm670-qupv3.dtsi"
 
@@ -906,7 +907,7 @@
 	};
 
 	qcom,qbt1000 {
-		compatible = "qcom,qbt1000";
+		compatible = "qcom,qbt-handler";
 		clock-names = "core", "iface";
 		clock-frequency = <25000000>;
 		qcom,ipc-gpio = <&tlmm 121 0>;
@@ -970,7 +971,7 @@
 
 	tsens0: tsens@c222000 {
 		compatible = "qcom,tsens24xx";
-		reg = <0xc222000 0x4>,
+		reg = <0xc222000 0x8>,
 		      <0xc263000 0x1ff>;
 		reg-names = "tsens_srot_physical",
 			    "tsens_tm_physical";
@@ -982,7 +983,7 @@
 
 	tsens1: tsens@c223000 {
 		compatible = "qcom,tsens24xx";
-		reg = <0xc223000 0x4>,
+		reg = <0xc223000 0x8>,
 		      <0xc265000 0x1ff>;
 		reg-names = "tsens_srot_physical",
 			    "tsens_tm_physical";
@@ -1095,6 +1096,7 @@
 		vdd_mx-supply = <&pm660l_s1_level>;
 		#clock-cells = <1>;
 		#reset-cells = <1>;
+		/* The vendor clock core populates CPAS client OPP voltage levels. */
 		qcom,cam_cc_csi0phytimer_clk_src-opp-handle = <&cam_csiphy0>;
 		qcom,cam_cc_csi1phytimer_clk_src-opp-handle = <&cam_csiphy1>;
 		qcom,cam_cc_csi2phytimer_clk_src-opp-handle = <&cam_csiphy2>;
@@ -1126,19 +1128,16 @@
 		reg-names = "cc_base";
 		vdd_cx-supply = <&pm660l_s3_level>;
 		vdd_mx-supply = <&pm660l_s1_level>;
-		qcom,gpu_cc_gmu_clk_src-opp-handle = <&gmu>;
 		#clock-cells = <1>;
 		#reset-cells = <1>;
 	};
 
-	clock_gfx: qcom,gfxcc@5090000  {
+	clock_gfx: qcom,gfxcc@5090000 {
 		compatible = "qcom,gfxcc-sdm670";
 		reg = <0x5090000 0x9000>;
 		reg-names = "cc_base";
 		vdd_gfx-supply = <&pm660l_s2_level>;
-		qcom,gpu_cc_gx_gfx3d_clk_src-opp-handle = <&msm_gpu>;
 		#clock-cells = <1>;
-		#reset-cells = <1>;
 	};
 
 	cpucc_debug: syscon@17970018 {
@@ -1147,8 +1146,7 @@
 	};
 
 	clock_debug: qcom,cc-debug {
-		compatible = "qcom,debugcc-sdm845";
-		qcom,cc-count = <6>;
+		compatible = "qcom,sdm670-debugcc";
 		qcom,gcc = <&clock_gcc>;
 		qcom,videocc = <&clock_videocc>;
 		qcom,camcc = <&clock_camcc>;
@@ -1157,7 +1155,6 @@
 		qcom,cpucc = <&cpucc_debug>;
 		clock-names = "xo_clk_src";
 		clocks = <&clock_rpmh RPMH_CXO_CLK>;
-		#clock-cells = <1>;
 	};
 
 	clock_cpucc: qcom,cpucc@0x17d41000 {
@@ -1217,7 +1214,7 @@
 		interrupts = <GIC_SPI 291 IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_SPI 292 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "slimbus_irq", "slimbus_bam_irq";
-		status = "ok";
+		status = "okay";
 		qcom,iommu-s1-bypass;
 
 		iommu_slim_qca_ctrl_cb: qcom,iommu_slim_ctrl_cb {
@@ -1325,7 +1322,7 @@
 		iommus = <&apps_smmu 0x0016 0x0>;
 		qcom,smmu-cfg = <0x1>;
 		qcom,iova-range = <0x0 0x100000 0x0 0x100000>;
-		status = "ok";
+		status = "okay";
 	};
 
 	gpi_dma1: qcom,gpi-dma@0xa00000 {
@@ -1353,7 +1350,7 @@
 		qcom,smmu-cfg = <0x1>;
 		qcom,iova-range = <0x0 0x100000 0x0 0x100000>;
 		iommus = <&apps_smmu 0x06d6 0x0>;
-		status = "ok";
+		status = "okay";
 	};
 
 	cpuss_dump {
@@ -1906,8 +1903,10 @@
 		qcom,msm-bus,num-cases = <2>;
 		qcom,msm-bus,num-paths = <1>;
 		qcom,msm-bus,vectors-KBps =
-				<1 650 0 0>,    /* No vote */
-				<1 650 1000 0>; /* Max. bandwidth */
+			<MSM_BUS_MASTER_AMPSS_M0
+			 MSM_BUS_SLAVE_UFS_MEM_CFG 0 0>,
+			<MSM_BUS_MASTER_AMPSS_M0
+			 MSM_BUS_SLAVE_UFS_MEM_CFG 1000 0>;
 		qcom,bus-vector-names = "MIN",
 					"MAX";
 		qcom,instance-type = "ufs";
@@ -2061,7 +2060,7 @@
 
 		mboxes = <&qmp_aop 0>;
 		mbox-names = "adsp-pil";
-		status = "ok";
+		status = "okay";
 	};
 
 	qcom,rmtfs_sharedmem@0 {
@@ -2242,7 +2241,7 @@
 		qcom,signal-aop;
 		qcom,qdsp6v65-1-0;
 		qcom,mss_pdc_offset = <9>;
-		status = "ok";
+		status = "okay";
 		memory-region = <&pil_modem_mem>;
 		qcom,mem-protect-id = <0xF>;
 		qcom,complete-ramdump;
@@ -2278,7 +2277,7 @@
 		qcom,proxy-timeout-ms = <100>;
 		qcom,firmware-name = "venus";
 		memory-region = <&pil_video_mem>;
-		status = "ok";
+		status = "okay";
 	};
 
 	qcom,turing@8300000 {
@@ -2320,7 +2319,7 @@
 
 		mboxes = <&qmp_aop 0>;
 		mbox-names = "cdsp-pil";
-		status = "ok";
+		status = "okay";
 	};
 
 	sdcc1_ice: sdcc1ice@7c8000 {
@@ -2867,74 +2866,72 @@
 #include "sdm670-pm.dtsi"
 
 &usb30_prim_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &ufs_phy_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &hlos1_vote_aggre_noc_mmu_audio_tbu_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &hlos1_vote_aggre_noc_mmu_tbu1_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &hlos1_vote_aggre_noc_mmu_tbu2_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &hlos1_vote_mmnoc_mmu_tbu_hf0_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &hlos1_vote_mmnoc_mmu_tbu_hf1_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &hlos1_vote_mmnoc_mmu_tbu_sf_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &bps_gdsc {
 	qcom,support-hw-trigger;
-	status = "ok";
+	status = "okay";
 };
 
 &ife_0_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &ife_1_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &ipe_0_gdsc {
 	qcom,support-hw-trigger;
-	status = "ok";
+	status = "okay";
 };
 
 &ipe_1_gdsc {
 	qcom,support-hw-trigger;
-	status = "ok";
+	status = "okay";
 };
 
 &titan_top_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
 &mdss_core_gdsc {
-	status = "ok";
-	proxy-supply = <&mdss_core_gdsc>;
-	qcom,proxy-consumer-enable;
+	status = "okay";
 };
 
 &gpu_cx_gdsc {
 	parent-supply = <&pm660l_s3_level>;
 	vdd_parent-supply = <&pm660l_s3_level>;
-	status = "ok";
+	status = "okay";
 };
 
 &gpu_gx_gdsc {
@@ -2946,70 +2943,23 @@
 	sw-reset = <&gpu_gx_sw_reset>;
 	qcom,skip-disable-before-sw-enable;
 	qcom,reset-aon-logic;
-	status = "ok";
+	status = "okay";
 };
 
 &vcodec0_gdsc {
 	qcom,support-hw-trigger;
-	status = "ok";
+	status = "okay";
 };
 
 &vcodec1_gdsc {
 	qcom,support-hw-trigger;
-	status = "ok";
+	status = "okay";
 };
 
 &venus_gdsc {
-	status = "ok";
+	status = "okay";
 };
 
-&mdss_dsi0 {
-	qcom,core-supply-entries {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		qcom,core-supply-entry@0 {
-			reg = <0>;
-			qcom,supply-name = "refgen";
-			qcom,supply-min-voltage = <0>;
-			qcom,supply-max-voltage = <0>;
-			qcom,supply-enable-load = <0>;
-			qcom,supply-disable-load = <0>;
-		};
-	};
-};
-
-&mdss_dsi1 {
-	qcom,core-supply-entries {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		qcom,core-supply-entry@0 {
-			reg = <0>;
-			qcom,supply-name = "refgen";
-			qcom,supply-min-voltage = <0>;
-			qcom,supply-max-voltage = <0>;
-			qcom,supply-enable-load = <0>;
-			qcom,supply-disable-load = <0>;
-		};
-	};
-};
-
-&sde_dp {
-	qcom,core-supply-entries {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		qcom,core-supply-entry@0 {
-			reg = <0>;
-			qcom,supply-name = "refgen";
-			qcom,supply-min-voltage = <0>;
-			qcom,supply-max-voltage = <0>;
-			qcom,supply-enable-load = <0>;
-			qcom,supply-disable-load = <0>;
-		};
-	};
-};
 
 #include "sdm670-audio.dtsi"
 #include "sdm670-usb.dtsi"
@@ -3018,20 +2968,21 @@
 #include "sdm670-thermal.dtsi"
 #include "sdm670-bus.dtsi"
 
-&pm660_div_clk {
-	status = "ok";
+&pm660_0 {
+	pm660_div_clk: qcom,clkdiv@5b00 {
+		compatible = "qcom,spmi-clkdiv";
+		reg = <0x5b00 0x100>;
+		#clock-cells = <1>;
+		qcom,num-clkdivs = <1>;
+		clock-output-names = "pm660_div_clk1";
+		clocks = <&clock_rpmh RPMH_CXO_CLK>;
+		clock-names = "xo";
+		assigned-clocks = <&pm660_div_clk 1>;
+		assigned-clock-rates = <9600000>;
+		status = "disabled";
+	};
 };
 
-&qupv3_se10_i2c {
-	nx30p6093: nx30p6093@36 {
-		status = "disabled";
-		compatible = "nxp,nx30p6093";
-		reg = <0x36>;
-		interrupt-parent = <&tlmm>;
-		interrupts = <5 IRQ_TYPE_NONE>;
-		nxp,long-wakeup-sec = <28800>; /* 8 hours */
-		nxp,short-wakeup-ms = <180000>; /* 3 mins */
-		pinctrl-names = "default";
-		pinctrl-0 = <&nx30p6093_intr_default>;
-	};
+&pm660_div_clk {
+	status = "okay";
 };
