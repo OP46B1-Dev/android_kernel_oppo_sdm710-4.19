@@ -7,11 +7,10 @@
 
 &soc {
 	kgsl_smmu: arm,smmu-kgsl@5040000 {
-		status = "ok";
+		status = "okay";
 		compatible = "qcom,smmu-v2";
 		reg = <0x5040000 0x10000>;
 		#iommu-cells = <1>;
-		qcom,dynamic;
 		qcom,use-3-lvl-tables;
 		qcom,disable-atos;
 		#global-interrupts = <2>;

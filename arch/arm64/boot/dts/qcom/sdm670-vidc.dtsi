@@ -9,7 +9,7 @@
 &soc {
 	msm_vidc0: qcom,vidc0 {
 		compatible = "qcom,msm-vidc", "qcom,sdm670-vidc";
-		status = "ok";
+		status = "okay";
 		sku-index = <0>;
 		reg = <0xaa00000 0x200000>;
 		interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
@@ -125,7 +125,7 @@
 
 	msm_vidc1: qcom,vidc1 {
 		compatible = "qcom,msm-vidc", "qcom,sdm670-vidc";
-		status = "ok";
+		status = "okay";
 		sku-index = <1>;
 		reg = <0xaa00000 0x200000>;
 		interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
