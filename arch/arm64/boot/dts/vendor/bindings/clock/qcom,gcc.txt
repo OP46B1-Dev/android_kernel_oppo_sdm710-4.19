@@ -19,6 +19,7 @@ Required properties :
 			"qcom,gcc-msm8996"
 			"qcom,gcc-msm8998"
 			"qcom,gcc-mdm9615"
+			"qcom,gcc-sdm670"
 			"qcom,gcc-sdm845"
 			"qcom,gcc-kona"
 			"qcom,gcc-lito"
@@ -41,6 +42,11 @@ Required properties :
 - reg : shall contain base register location and length
 - #clock-cells : shall contain 1
 - #reset-cells : shall contain 1
+
+For "qcom,gcc-sdm670", vdd_cx-supply and vdd_cx_ao-supply provide the
+CX and active-only CX regulator votes. The "xo" input clock comes from
+the RPMh clock controller. Clock and reset IDs for SDM670 and SDM710
+are defined in <dt-bindings/clock/qcom,gcc-sdm845.h>.
 
 Optional properties :
 - #power-domain-cells : shall contain 1
