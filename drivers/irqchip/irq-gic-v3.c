@@ -320,38 +320,28 @@ static void _gic_v3_dist_restore_reg(enum gicd_save_restore_reg reg)
 #define _gic_v3_dist_restore_ipriorityr()		\
 		_gic_v3_dist_restore_reg(SAVED_IPRIORITYR)
 
-static void _gic_v3_dist_restore_set_reg(u32 offset)
+static void gic_dist_write_changed_spis(u32 offset)
 {
 	void __iomem *base = gic_data.dist_base;
-	int i, j = SPI_START_IRQ, l;
-	int irq_nr = IRQ_NR_BOUND(gic_data.irq_nr) - SPI_START_IRQ;
+	unsigned int first, irq;
+	unsigned int limit = IRQ_NR_BOUND(gic_data.irq_nr);
 
-	for (i = 0; i < DIV_ROUND_UP(irq_nr, 32); i++, j += 32) {
-		u32 reg_val = readl_relaxed_no_log(base + offset + i * 4 + 4);
-		bool irqs_restore_updated = 0;
+	for (first = SPI_START_IRQ; first < limit; first += 32) {
+		u32 mask = 0;
 
-		for (l = 0; l < 32; l++) {
-			if (test_bit(j+l, irqs_restore)) {
-				reg_val |= BIT(l);
-				irqs_restore_updated = 1;
-			}
-		}
+		for (irq = first; irq < min(first + 32, limit); irq++)
+			if (test_bit(irq, irqs_restore))
+				mask |= BIT(irq - first);
 
-		if (irqs_restore_updated) {
-			writel_relaxed_no_log(
-				reg_val, base + offset + i * 4 + 4);
-		}
+		/* A routing change alone also temporarily disables the SPI. */
+		if (offset == GICD_ISENABLER)
+			mask &= gic_data.saved_spi_enable[(first - SPI_START_IRQ) / 32];
+		if (mask)
+			writel_relaxed_no_log(mask, base + offset + first / 8);
 	}
 
-	/* Commit restored configuration updates before subsequent writes */
 	wmb();
 }
-
-#define _gic_v3_dist_restore_isenabler()		\
-		_gic_v3_dist_restore_reg(SAVED_IS_ENABLER)
-
-#define _gic_v3_dist_restore_ispending()		\
-		_gic_v3_dist_restore_set_reg(GICD_ISPENDR)
 
 static void _gic_v3_dist_restore_irouter(void)
 {
@@ -370,42 +360,6 @@ static void _gic_v3_dist_restore_irouter(void)
 	/* Commit GICD_IROUTER writes before subsequent writes */
 	wmb();
 }
-
-static void _gic_v3_dist_clear_reg(u32 offset)
-{
-	void __iomem *base = gic_data.dist_base;
-	int i, j = SPI_START_IRQ, l;
-	int irq_nr = IRQ_NR_BOUND(gic_data.irq_nr) - SPI_START_IRQ;
-
-	for (i = 0; i < DIV_ROUND_UP(irq_nr, 32); i++, j += 32) {
-		u32 clear = 0;
-		bool irqs_restore_updated = 0;
-
-		for (l = 0; l < 32; l++) {
-			if (test_bit(j+l, irqs_restore)) {
-				clear |= BIT(l);
-				irqs_restore_updated = 1;
-			}
-		}
-
-		if (irqs_restore_updated) {
-			writel_relaxed_no_log(
-				clear, base + offset + i * 4 + 4);
-		}
-	}
-
-	/* Commit clearing of irq config before subsequent writes */
-	wmb();
-}
-
-#define _gic_v3_dist_set_icenabler()		\
-		_gic_v3_dist_clear_reg(GICD_ICENABLER)
-
-#define _gic_v3_dist_set_icpending()		\
-		_gic_v3_dist_clear_reg(GICD_ICPENDR)
-
-#define _gic_v3_dist_set_icactive()		\
-		_gic_v3_dist_clear_reg(GICD_ICACTIVER)
 
 /* Restore GICD state for SPIs. SPI configuration is restored
  * for GICD_ICFGR, GICD_ISENABLER, GICD_IPRIORITYR, GICD_IROUTER
@@ -442,19 +396,19 @@ void gic_v3_dist_restore(void)
 	if (bitmap_empty(irqs_restore, IRQ_NR_BOUND(gic_data.irq_nr)))
 		return;
 
-	_gic_v3_dist_set_icenabler();
+	gic_dist_write_changed_spis(GICD_ICENABLER);
 	gic_dist_wait_for_rwp();
 
 	_gic_v3_dist_restore_icfgr();
 	_gic_v3_dist_restore_ipriorityr();
 	_gic_v3_dist_restore_irouter();
 
-	_gic_v3_dist_set_icactive();
+	gic_dist_write_changed_spis(GICD_ICACTIVER);
 
-	_gic_v3_dist_set_icpending();
-	_gic_v3_dist_restore_ispending();
+	gic_dist_write_changed_spis(GICD_ICPENDR);
+	gic_dist_write_changed_spis(GICD_ISPENDR);
 
-	_gic_v3_dist_restore_isenabler();
+	gic_dist_write_changed_spis(GICD_ISENABLER);
 	gic_dist_wait_for_rwp();
 
 	/* Commit all writes before proceeding */
