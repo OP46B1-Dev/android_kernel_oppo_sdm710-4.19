@@ -16,6 +16,25 @@
 #define QTI_ICE_MAX_BIST_CHECK_COUNT 100
 #define QTI_ICE_TYPE_NAME_LEN 8
 
+#ifdef CONFIG_QTI_CRYPTO_LEGACY_TZ
+extern bool crypto_qti_legacy_tz;
+#else
+#define crypto_qti_legacy_tz false
+#endif
+
+/* Legacy PFK firmware reserves slots 0 and 1 and accepts indices up to 31. */
+static inline unsigned int crypto_qti_first_keyslot(void)
+{
+	return crypto_qti_legacy_tz ? 2 : 0;
+}
+
+static inline unsigned int crypto_qti_num_keyslots(unsigned int hw_slots)
+{
+	if (!crypto_qti_legacy_tz)
+		return hw_slots;
+	return hw_slots <= 2 ? 0 : min(hw_slots, 32U) - 2;
+}
+
 struct crypto_vops_qti_entry {
 	void __iomem *icemmio_base;
 	uint32_t ice_hw_version;
