@@ -303,7 +303,7 @@ exit:
 }
 
 static int get_secure_flag_for_buffer_type(
-	u32 session_type, enum hal_buffer buffer_type)
+	u32 session_type, enum hal_buffer buffer_type, bool legacy_enc_persist)
 {
 	switch (buffer_type) {
 	case HAL_BUFFER_INPUT:
@@ -324,7 +324,7 @@ static int get_secure_flag_for_buffer_type(
 	case HAL_BUFFER_INTERNAL_SCRATCH_2:
 		return ION_FLAG_CP_PIXEL;
 	case HAL_BUFFER_INTERNAL_PERSIST:
-		if (session_type == MSM_VIDC_ENCODER)
+		if (session_type == MSM_VIDC_ENCODER && !legacy_enc_persist)
 			return ION_FLAG_CP_NON_PIXEL;
 		else
 			return ION_FLAG_CP_BITSTREAM;
@@ -374,12 +374,15 @@ static int alloc_dma_mem(size_t size, u32 align, u32 flags,
 	if (flags & SMEM_CACHED)
 		ion_flags |= ION_FLAG_CACHED;
 
+	/* SDM670 firmware uses bitstream memory for secure persist buffers
+	 * and ordinary session memory for non-secure encoders.
+	 */
 	if ((flags & SMEM_SECURE) ||
-		(buffer_type == HAL_BUFFER_INTERNAL_PERSIST &&
+		(!res->legacy_enc_persist && buffer_type == HAL_BUFFER_INTERNAL_PERSIST &&
 		 session_type == MSM_VIDC_ENCODER)) {
 		int secure_flag =
 			get_secure_flag_for_buffer_type(
-				session_type, buffer_type);
+				session_type, buffer_type, res->legacy_enc_persist);
 		if (secure_flag < 0) {
 			rc = secure_flag;
 			goto fail_shared_mem_alloc;
@@ -587,7 +590,7 @@ struct context_bank_info *msm_smem_get_context_bank(u32 session_type,
 			buffer_type = HAL_BUFFER_OUTPUT;
 		else if (buffer_type == HAL_BUFFER_OUTPUT)
 			buffer_type = HAL_BUFFER_INPUT;
-		else if (buffer_type == HAL_BUFFER_INTERNAL_PERSIST)
+		else if (buffer_type == HAL_BUFFER_INTERNAL_PERSIST && !res->legacy_enc_persist)
 			buffer_type = HAL_BUFFER_INTERNAL_PERSIST_1;
 	}
 

@@ -896,7 +896,7 @@ static struct msm_vidc_codec_capability kona_capabilities[] = {
 	                            V4L2_MPEG_VIDEO_HEVC_LEVEL_5},
 };
 
-static struct msm_vidc_codec_capability sdm845_capabilities[] = {
+static struct msm_vidc_codec_capability ar50_capabilities[] = {
 	/* {cap_type, domains, codecs, min, max, step_size, default_value} */
 	{CAP_FRAME_WIDTH, DOMAINS_ALL, CODECS_ALL, 96, 4096, 1, 1920},
 	{CAP_FRAME_HEIGHT, DOMAINS_ALL, CODECS_ALL, 96, 2304, 1, 1080},
@@ -996,6 +996,28 @@ static struct msm_vidc_codec_capability sdm845_capabilities[] = {
 	{CAP_VP9_LEVEL, DEC, VP9, V4L2_MPEG_VIDC_VIDEO_VP9_LEVEL_UNUSED,
 	                            V4L2_MPEG_VIDC_VIDEO_VP9_LEVEL_51, 1,
 	                            V4L2_MPEG_VIDC_VIDEO_VP9_LEVEL_51},
+};
+
+static struct msm_vidc_codec_capability sdm670_caps_v0[] = {
+	{CAP_MBS_PER_SECOND, DOMAINS_ALL, H264|HEVC|VP9, 36, 2073600, 1, 2073600},
+	{CAP_MBS_PER_SECOND, DOMAINS_ALL, VP8, 36, 1036800, 1, 1036800},
+	{CAP_BITRATE, DOMAINS_ALL, VP8, 1, 120000000, 1, 20000000},
+};
+
+static struct msm_vidc_codec_capability sdm670_caps_v1[] = {
+	{CAP_FRAME_HEIGHT, DOMAINS_ALL, H264|HEVC|VP8|VP9, 96, 2160, 1, 1080},
+	{CAP_FRAME_WIDTH, DOMAINS_ALL, VP8, 96, 3840, 1, 1920},
+	{CAP_MBS_PER_FRAME, DOMAINS_ALL, H264|HEVC|VP9, 36, 34560, 1, 34560},
+	{CAP_MBS_PER_FRAME, DOMAINS_ALL, VP8, 36, 32400, 1, 32400},
+	{CAP_MBS_PER_SECOND, DOMAINS_ALL, H264|HEVC|VP8|VP9, 36, 979200, 1, 979200},
+	{CAP_FRAMERATE, DOMAINS_ALL, H264|HEVC|VP8|VP9, 1, 240, 1, 30},
+	{CAP_BITRATE, DOMAINS_ALL, H264|HEVC, 1, 100000000, 1, 20000000},
+	{CAP_BITRATE, ENC, VP8, 1, 120000000, 1, 20000000},
+	{CAP_SECURE_FRAME_WIDTH, DOMAINS_ALL, CODECS_ALL, 96, 3840, 1, 1920},
+	{CAP_SECURE_FRAME_HEIGHT, DOMAINS_ALL, CODECS_ALL, 96, 2160, 1, 1080},
+	{CAP_SECURE_MBS_PER_FRAME, DOMAINS_ALL, CODECS_ALL, 36, 32400, 1, 32400},
+	{CAP_SECURE_BITRATE, DOMAINS_ALL, CODECS_ALL, 1, 35000000, 1, 20000000},
+	{CAP_MAX_VIDEOCORES, DOMAINS_ALL, CODECS_ALL, 0, 1, 1, 1},
 };
 
 /*
@@ -1882,12 +1904,16 @@ static struct msm_vidc_common_data sdm670_common_data_v0[] = {
 		.value = 1,
 	},
 	{
+		.key = "qcom,domain-attr-cache-pagetables",
+		.value = 1,
+	},
+	{
 		.key = "qcom,max-secure-instances",
 		.value = 5,
 	},
 	{
 		.key = "qcom,max-hw-load",
-		.value = 1944000,
+		.value = 2241480,
 	},
 	{
 		.key = "qcom,max-hq-mbs-per-frame",
@@ -1907,11 +1933,11 @@ static struct msm_vidc_common_data sdm670_common_data_v0[] = {
 	},
 	{
 		.key = "qcom,power-collapse-delay",
-		.value = 500,
+		.value = 1500,
 	},
 	{
 		.key = "qcom,hw-resp-timeout",
-		.value = 250,
+		.value = 1000,
 	},
 	{
 		.key = "qcom,dcvs",
@@ -1930,6 +1956,10 @@ static struct msm_vidc_common_data sdm670_common_data_v1[] = {
 	},
 	{
 		.key = "qcom,domain-attr-non-fatal-faults",
+		.value = 1,
+	},
+	{
+		.key = "qcom,domain-attr-cache-pagetables",
 		.value = 1,
 	},
 	{
@@ -1958,11 +1988,11 @@ static struct msm_vidc_common_data sdm670_common_data_v1[] = {
 	},
 	{
 		.key = "qcom,power-collapse-delay",
-		.value = 500,
+		.value = 1500,
 	},
 	{
 		.key = "qcom,hw-resp-timeout",
-		.value = 250,
+		.value = 1000,
 	},
 	{
 		.key = "qcom,dcvs",
@@ -2159,8 +2189,8 @@ static struct msm_vidc_platform_data sdm845_data = {
 	.ubwc_config = 0x0,
 	.codecs = default_codecs,
 	.codecs_count = ARRAY_SIZE(default_codecs),
-	.codec_caps = sdm845_capabilities,
-	.codec_caps_count = ARRAY_SIZE(sdm845_capabilities),
+	.codec_caps = ar50_capabilities,
+	.codec_caps_count = ARRAY_SIZE(ar50_capabilities),
 	.max_inst_count = MAX_SUPPORTED_INSTANCES,
 };
 
@@ -2178,6 +2208,12 @@ static struct msm_vidc_platform_data sdm670_data = {
 	.vpu_ver = VPU_VERSION_AR50,
 	.num_vpp_pipes = 0x1,
 	.ubwc_config = 0x0,
+	.codecs = default_codecs,
+	.codecs_count = ARRAY_SIZE(default_codecs),
+	.codec_caps = ar50_capabilities,
+	.codec_caps_count = ARRAY_SIZE(ar50_capabilities),
+	.sku_caps = sdm670_caps_v0,
+	.sku_caps_count = ARRAY_SIZE(sdm670_caps_v0),
 	.max_inst_count = MAX_SUPPORTED_INSTANCES,
 };
 
@@ -2320,6 +2356,8 @@ void *vidc_get_drv_data(struct device *dev)
 
 	if (!strcmp(match->compatible, "qcom,sdm670-vidc")) {
 		if (driver_data->sku_version == SKU_VERSION_1) {
+			driver_data->sku_caps = sdm670_caps_v1;
+			driver_data->sku_caps_count = ARRAY_SIZE(sdm670_caps_v1);
 			driver_data->common_data = sdm670_common_data_v1;
 			driver_data->common_data_length =
 					ARRAY_SIZE(sdm670_common_data_v1);
