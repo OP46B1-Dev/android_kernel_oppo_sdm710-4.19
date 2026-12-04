@@ -222,8 +222,9 @@
 };
 
 &soc {
-	hbtp {
+	hbtp: hbtp {
 		compatible = "qcom,hbtp-input";
+		panel = <&dsi_dual_nt36850_truly_cmd>;
 		pinctrl-names = "pmx_ts_active", "pmx_ts_suspend";
 		pinctrl-0 = <&ts_rst_active>;
 		pinctrl-1 = <&ts_rst_suspend>;

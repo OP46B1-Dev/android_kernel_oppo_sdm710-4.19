@@ -5,6 +5,9 @@
 #include "sdm670-audio-overlay.dtsi"
 #include "sdm670-qrd.dtsi"
 
+&hbtp {
+	panel = <&dsi_hx8399_truly_cmd>;
+};
 
 &dsi_hx8399_truly_cmd {
 	qcom,panel-supply-entries = <&dsi_panel_pwr_supply>;
