@@ -1762,8 +1762,10 @@ static int __init gicv3_of_init(struct device_node *node, struct device_node *pa
 				"ignored-save-restore-irqs",
 				ignore_restore_irqs,
 				0, MAX_IRQS_IGNORE);
-	for (i = 0; i < ignore_irqs_len; i++)
-		set_bit(ignore_restore_irqs[i], irqs_ignore_restore);
+	for (i = 0; i < ignore_irqs_len; i++) {
+		if (ignore_restore_irqs[i] < IRQ_NR_BOUND(gic_data.irq_nr))
+			set_bit(ignore_restore_irqs[i], irqs_ignore_restore);
+	}
 
 	return 0;
 
