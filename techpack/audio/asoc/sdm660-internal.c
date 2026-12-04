@@ -14,6 +14,7 @@
 #include "codecs/sdm660_cdc/msm-analog-cdc.h"
 #include "codecs/msm_sdw/msm_sdw.h"
 #include <linux/pm_qos.h>
+#include "codecs/aqt1000/aqt1000-mbhc.h"
 
 #define __CHIPSET__ "SDM660 "
 #define MSM_DAILINK_NAME(name) (__CHIPSET__#name)
@@ -1426,8 +1427,10 @@ exit:
 
 static int msm_snd_card_late_probe(struct snd_soc_card *card)
 {
-	const char *be_dl_name = LPASS_BE_INT0_MI2S_RX;
-	struct snd_soc_component *ana_cdc;
+	bool aqt = of_property_read_bool(card->dev->of_node,
+					  "qcom,mi2s-aqt-enabled");
+	const char *be_dl_name = aqt ? LPASS_BE_TERT_MI2S_RX : LPASS_BE_INT0_MI2S_RX;
+	struct snd_soc_component *codec;
 	struct snd_soc_pcm_runtime *rtd;
 	int ret = 0;
 
@@ -1438,8 +1441,8 @@ static int msm_snd_card_late_probe(struct snd_soc_card *card)
 			__func__, be_dl_name);
 		return -EINVAL;
 	}
-	ana_cdc = snd_soc_rtdcom_lookup(rtd, "pmic_analog_codec");
-	if (!ana_cdc) {
+	codec = snd_soc_rtdcom_lookup(rtd, aqt ? "aqt_codec" : "pmic_analog_codec");
+	if (!codec) {
 		dev_err(card->dev,
 			"%s: component is NULL\n", __func__);
 		return -EINVAL;
@@ -1449,10 +1452,13 @@ static int msm_snd_card_late_probe(struct snd_soc_card *card)
 	if (!mbhc_cfg_ptr->calibration)
 		return -ENOMEM;
 
-	ret = msm_anlg_cdc_hs_detect(ana_cdc, mbhc_cfg_ptr);
+	if (aqt)
+		ret = aqt_mbhc_hs_detect(codec, mbhc_cfg_ptr);
+	else
+		ret = msm_anlg_cdc_hs_detect(codec, mbhc_cfg_ptr);
 	if (ret) {
 		dev_err(card->dev,
-			"%s: msm_anlg_cdc_hs_detect failed\n", __func__);
+			"%s: headset detection failed\n", __func__);
 		kfree(mbhc_cfg_ptr->calibration);
 	}
 
@@ -3107,6 +3113,25 @@ static struct snd_soc_card *msm_int_populate_sndcard_dailinks(
 		memcpy(dailink + len1,
 		       msm_mi2s_be_dai_links,
 		       sizeof(msm_mi2s_be_dai_links));
+		if (of_property_read_bool(dev->of_node, "qcom,mi2s-aqt-enabled")) {
+			int i;
+
+			for (i = 0; i < ARRAY_SIZE(msm_mi2s_be_dai_links); i++) {
+				struct snd_soc_dai_link *link = &dailink[len1 + i];
+
+				switch (link->id) {
+				case MSM_BACKEND_DAI_TERTIARY_MI2S_RX:
+					link->codec_dai_name = "aqt_rx1";
+					break;
+				case MSM_BACKEND_DAI_TERTIARY_MI2S_TX:
+					link->codec_dai_name = "aqt_tx1";
+					break;
+				default:
+					continue;
+				}
+				link->codec_name = "aqt1000-i2c-codec";
+			}
+		}
 		len1 += ARRAY_SIZE(msm_mi2s_be_dai_links);
 	}
 	if (of_property_read_bool(dev->of_node,

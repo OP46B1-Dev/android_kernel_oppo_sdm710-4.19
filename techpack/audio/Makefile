@@ -1,4 +1,8 @@
 # auto-detect subdirs
+sdm6xx_audio := $(CONFIG_ARCH_SDM660)
+ifeq ($(filter y,$(CONFIG_ARCH_KONA) $(CONFIG_ARCH_LITO) $(CONFIG_ARCH_BENGAL)),)
+sdm6xx_audio += $(CONFIG_ARCH_SDM670)
+endif
 ifeq ($(CONFIG_ARCH_SDXPOORWILLS), y)
 include $(srctree)/techpack/audio/config/sdxpoorwillsauto.conf
 export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/sdxpoorwillsauto.conf)
@@ -23,9 +27,13 @@ ifeq ($(CONFIG_ARCH_BENGAL), y)
 include $(srctree)/techpack/audio/config/bengalauto.conf
 export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/bengalauto.conf)
 endif
-ifeq ($(CONFIG_ARCH_SDM660), y)
+ifneq ($(filter y,$(sdm6xx_audio)),)
+ifeq ($(CONFIG_ARCH_SDM670), y)
+include $(srctree)/techpack/audio/config/sdm670auto.conf
+else
 include $(srctree)/techpack/audio/config/sdm660auto.conf
 export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/sdm660auto.conf)
+endif
 endif
 ifeq ($(CONFIG_ARCH_SDM845), y)
 include $(srctree)/techpack/audio/config/sdm845auto.conf
@@ -66,7 +74,7 @@ ifeq ($(CONFIG_ARCH_BENGAL), y)
 LINUXINCLUDE    += \
                 -include $(srctree)/techpack/audio/config/bengalautoconf.h
 endif
-ifeq ($(CONFIG_ARCH_SDM660), y)
+ifneq ($(filter y,$(sdm6xx_audio)),)
 LINUXINCLUDE    += \
                 -include $(srctree)/techpack/audio/config/sdm660autoconf.h
 endif
