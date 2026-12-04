@@ -14,7 +14,6 @@
 #include <linux/scatterlist.h>
 #include <soc/qcom/secure_buffer.h>
 #include <linux/highmem.h>
-#include <linux/of.h>
 
 #include "ion.h"
 #include "ion_secure_util.h"
@@ -27,7 +26,6 @@ struct ion_cma_heap {
 struct ion_cma_buffer_info {
 	void *cpu_addr;
 	dma_addr_t handle;
-	struct page *pages;
 };
 
 #define to_cma_heap(x) container_of(x, struct ion_cma_heap, heap)
@@ -35,18 +33,6 @@ struct ion_cma_buffer_info {
 static bool ion_heap_is_cma_heap_type(enum ion_heap_type type)
 {
 	return type == ION_HEAP_TYPE_DMA;
-}
-
-static bool ion_cma_has_kernel_mapping(struct ion_heap *heap)
-{
-	struct device *dev = heap->priv;
-	struct device_node *mem_region;
-
-	mem_region = of_parse_phandle(dev->of_node, "memory-region", 0);
-	if (!mem_region)
-		return false;
-
-	return !of_property_read_bool(mem_region, "no-map");
 }
 
 /* ION CMA heap operations functions */
@@ -64,21 +50,21 @@ static int ion_cma_allocate(struct ion_heap *heap, struct ion_buffer *buffer,
 	int ret;
 	struct device *dev = heap->priv;
 
-	info = kzalloc(sizeof(*info), GFP_KERNEL);
-	if (!info)
-		return -ENOMEM;
-
 	if (ion_heap_is_cma_heap_type(buffer->heap->type) &&
 	    is_secure_allocation(buffer->flags)) {
 		pr_err("%s: CMA heap doesn't support secure allocations\n",
 		       __func__);
-		goto free_info;
+		return -EINVAL;
 	}
+
+	info = kzalloc(sizeof(*info), GFP_KERNEL);
+	if (!info)
+		return -ENOMEM;
 
 	if (align > CONFIG_CMA_ALIGNMENT)
 		align = CONFIG_CMA_ALIGNMENT;
 
-	if (!ion_cma_has_kernel_mapping(heap)) {
+	if (!cma_heap->cma) {
 		flags &= ~((unsigned long)ION_FLAG_CACHED);
 		buffer->flags = flags;
 
@@ -129,8 +115,6 @@ static int ion_cma_allocate(struct ion_heap *heap, struct ion_buffer *buffer,
 
 	sg_set_page(table->sgl, pages, size, 0);
 
-	buffer->priv_virt = pages;
-	info->pages = pages;
 	buffer->priv_virt = info;
 	buffer->sg_table = table;
 	return 0;
@@ -139,7 +123,7 @@ free_table:
 	kfree(table);
 err_alloc:
 	if (info->cpu_addr)
-		dma_free_attrs(dev, size, info->cpu_addr, info->handle, 0);
+		dma_free_wc(dev, size, info->cpu_addr, info->handle);
 	else
 		cma_release(cma_heap->cma, pages, nr_pages);
 free_info:
@@ -155,8 +139,8 @@ static void ion_cma_free(struct ion_buffer *buffer)
 	if (info->cpu_addr) {
 		struct device *dev = buffer->heap->priv;
 
-		dma_free_attrs(dev, PAGE_ALIGN(buffer->size), info->cpu_addr,
-			       info->handle, 0);
+		dma_free_wc(dev, PAGE_ALIGN(buffer->size), info->cpu_addr,
+			    info->handle);
 	} else {
 		struct page *pages = sg_page(buffer->sg_table->sgl);
 		unsigned long nr_pages = PAGE_ALIGN(buffer->size) >> PAGE_SHIFT;
@@ -183,8 +167,10 @@ struct ion_heap *ion_cma_heap_create(struct ion_platform_heap *data)
 	struct ion_cma_heap *cma_heap;
 	struct device *dev = (struct device *)data->priv;
 
-	cma_heap = kzalloc(sizeof(*cma_heap), GFP_KERNEL);
+	if (!dev->cma_area && !dev->dma_mem)
+		return ERR_PTR(-EINVAL);
 
+	cma_heap = kzalloc(sizeof(*cma_heap), GFP_KERNEL);
 	if (!cma_heap)
 		return ERR_PTR(-ENOMEM);
 
@@ -276,8 +262,10 @@ struct ion_heap *ion_cma_secure_heap_create(struct ion_platform_heap *data)
 	struct ion_cma_heap *cma_heap;
 	struct device *dev = (struct device *)data->priv;
 
-	cma_heap = kzalloc(sizeof(*cma_heap), GFP_KERNEL);
+	if (!dev->cma_area && !dev->dma_mem)
+		return ERR_PTR(-EINVAL);
 
+	cma_heap = kzalloc(sizeof(*cma_heap), GFP_KERNEL);
 	if (!cma_heap)
 		return ERR_PTR(-ENOMEM);
 
