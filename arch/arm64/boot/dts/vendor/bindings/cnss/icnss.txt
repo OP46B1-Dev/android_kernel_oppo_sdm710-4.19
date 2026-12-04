@@ -21,7 +21,7 @@ Required properties:
 
 Optional properties:
   - <supply-name>-supply: phandle to the regulator device tree node
-			   optional "supply-name" is "vdd-0.8-cx-mx".
+			   optional "supply-name" is "vdd-cx-mx".
   - qcom,<supply>-config: Specifies voltage levels for supply. Should be
 			   specified in pairs (min, max), units uV.  There can
 			   be optional load in uA and Regulator settle delay in
@@ -32,7 +32,8 @@ Optional properties:
   - io-channel-names: IIO channel name as per the client name.
   - qcom,smmu-s1-bypass: Boolean context flag to set SMMU to S1 bypass
   - qcom,wlan-msa-fixed-region: phandle, specifier pairs to children of /reserved-memory
-  - qcom,hyp_disabled: Boolean context flag to disable hyperviser
+  - qcom,hyp_enabled: Assign MSA memory to the WLAN firmware through the
+    hypervisor on platforms using the qcom,icnss driver.
 
 WLAN SMP2P sub nodes
 
@@ -66,9 +67,9 @@ Example:
         qcom,wlan-msa-memory = <0x200000>;
 	qcom,wlan-msa-fixed-region = <&wlan_msa_mem>;
 	qcom,smmu-s1-bypass;
-	vdd-0.8-cx-mx-supply = <&pm8998_l5>;
-	qcom,vdd-0.8-cx-mx-config = <800000 800000 2400 1000>;
-	qcom,hyp_disabled;
+	vdd-cx-mx-supply = <&pm8998_l5>;
+	qcom,vdd-cx-mx-config = <800000 800000 2400 1000>;
+	qcom,hyp_enabled;
 	qcom,smp2p_map_wlan_1_in {
 		interrupts-extended = <&smp2p_wlan_1_in 0 0>,
 			<&smp2p_wlan_1_in 1 0>;
