@@ -255,6 +255,20 @@ config MSM_CLK_AOP_QMP
 	subsystems via QMP mailboxes.
 	Say Y to support the clocks managed by AOP on platforms such as sdm845.
 
+config MSM_CLK_CPU_OSM_SDM670
+	bool "SDM670 and SDM710 CPU and L3 Operating State Manager"
+	depends on ARM64 && CPU_FREQ && COMMON_CLK_QCOM && REGULATOR
+	select PM_OPP
+	help
+	  Support CPU frequency scaling and L3 frequency votes using the
+	  firmware-programmed OSM tables on Qualcomm SDM670 and SDM710.
+
+config SDM_DEBUGCC_670
+	bool "SDM670 and SDM710 Debug Clock Controller"
+	depends on COMMON_CLK_QCOM=y && QCOM_BUS_SCALING
+	help
+	  Support clock frequency measurement on SDM670 and SDM710.
+
 config MSM_GCC_SDM845
 	tristate "SDM845 Global Clock Controller"
 	depends on COMMON_CLK_QCOM

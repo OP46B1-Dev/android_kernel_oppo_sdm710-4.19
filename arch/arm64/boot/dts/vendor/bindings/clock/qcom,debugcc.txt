@@ -6,7 +6,7 @@ Required properties :
 		"qcom,bengal-debugcc", "qcom,lagoon-debugcc"
 		"qcom,sdm660-debugcc" "qcom,sdm429w-debugcc"
 		"qcom,sdm439-debugcc", "qcom,sdm429-debugcc"
-		"qcom,qm215-debugcc" or "qcom,khaje-debugcc".
+		"qcom,sdm670-debugcc", "qcom,qm215-debugcc" or "qcom,khaje-debugcc".
 
 - qcom,gcc: phandle to the GCC device node.
 - qcom,videocc: phandle to the Video CC device node.
@@ -16,6 +16,10 @@ Required properties :
 - clock-names: Shall contain "xo_clk_src"
 - clocks: phandle + clock reference to the CXO clock.
 - #clock-cells : Shall contain 1.
+
+On SDM670 and SDM710, qcom,gpucc and qcom,cpucc reference the GPU and
+CPU debug mux registers. The controller uses the GCC, video, camera and
+display phandles above and omits qcom,npucc and #clock-cells.
 
 Example:
 	clock_debug: qcom,cc-debug {

@@ -6,6 +6,7 @@ Required properties :
 - compatible : Shall contain one of the following:
 		"qcom,kona-dispcc",
 		"qcom,sdm845-dispcc"
+		"qcom,dispcc-sdm670"
 		"qcom,lito-dispcc"
 		"qcom,bengal-dispcc"
 		"qcom,lagoon-dispcc"
@@ -19,6 +20,11 @@ of the clocks.
 - #clock-cells : from common clock binding, shall contain 1.
 - #reset-cells : from common reset binding, shall contain 1.
 - #power-domain-cells : from generic power domain binding, shall contain 1.
+
+On SDM670 and SDM710 the controller uses vdd_cx-supply for voltage
+votes. The clocks, clock-names, vdd_mm-supply and #power-domain-cells
+properties above do not apply. Clock and reset indices are defined in
+<dt-bindings/clock/qcom,dispcc-sdm845.h>.
 
 Optional properties :
 

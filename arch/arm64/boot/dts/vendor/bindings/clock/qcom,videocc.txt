@@ -3,7 +3,7 @@ Qualcomm Video Clock & Reset Controller Binding
 
 Required properties :
 - compatible : shall contain "qcom,sdm845-videocc", "qcom,videocc-kona",
-		"qcom,videocc-kona-v2", "qcom,lito-videocc" or
+		"qcom,video_cc-sdm670", "qcom,videocc-kona-v2", "qcom,lito-videocc" or
 		"qcom,lagoon-videocc"
 - reg : shall contain base register location and length
 - clock-names : Shall contain "cfg_ahb_clk"
@@ -11,6 +11,11 @@ Required properties :
 
 - #clock-cells : from common clock binding, shall contain 1.
 - #power-domain-cells : from generic power domain binding, shall contain 1.
+
+On SDM670 and SDM710, vdd_cx-supply supplies the Venus logic and PLL.
+The XO parent comes from the RPMh clock controller. The platform uses
+separate GDSC regulator nodes and omits #power-domain-cells, clocks and
+clock-names on the clock controller.
 
 Required properties (kona only):
 - vdd_mm-supply : phandle of the voltage regulator supplying the logic rail

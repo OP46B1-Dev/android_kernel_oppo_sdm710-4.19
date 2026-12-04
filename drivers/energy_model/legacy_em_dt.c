@@ -17,146 +17,144 @@
 #include <linux/of.h>
 #include <linux/printk.h>
 #include <linux/slab.h>
+#include <linux/sort.h>
 
 static cpumask_var_t cpus_to_visit;
-
-static DEFINE_PER_CPU(unsigned long, nr_states) = 0;
 
 struct em_state {
 	unsigned long frequency;
 	unsigned long power;
-	unsigned long capacity;
 };
-static DEFINE_PER_CPU(struct em_state*, cpu_em) = NULL;
+
+/* The EM core calls get_power() synchronously under em_loading_mutex. */
+static struct em_state *states;
+static int nr_states;
 
 static void finish_em_loading_workfn(struct work_struct *work);
 static DECLARE_WORK(finish_em_loading_work, finish_em_loading_workfn);
 
 static DEFINE_MUTEX(em_loading_mutex);
 
-/*
- * Callback given to the EM framework. All this does is browse the table
- * created by legacy_em_dt().
- */
 static int get_power(unsigned long *mW, unsigned long *KHz, int cpu)
 {
-	unsigned long nstates = per_cpu(nr_states, cpu);
-	struct em_state *em = per_cpu(cpu_em, cpu);
 	int i;
 
-	if (!nstates || !em)
-		return -ENODEV;
-
-	for (i = 0; i < nstates - 1; i++) {
-		if (em[i].frequency > *KHz)
+	for (i = 0; i < nr_states - 1; i++) {
+		if (states[i].frequency >= *KHz)
 			break;
 	}
 
-	*KHz = em[i].frequency;
-	*mW = em[i].power;
+	*KHz = states[i].frequency;
+	*mW = states[i].power;
 
 	return 0;
+}
+
+static int cmp_state_freq(const void *a, const void *b)
+{
+	const struct em_state *left = a, *right = b;
+
+	return (left->frequency > right->frequency) -
+	       (left->frequency < right->frequency);
+}
+
+static struct em_state *read_costs(struct device_node *np,
+				   struct cpufreq_policy *policy, int *nstates)
+{
+	struct cpufreq_frequency_table *pos;
+	const __be32 *cost;
+	struct em_state *em;
+	unsigned long scale;
+	int len, rows, i, j;
+	bool frequencies_in_khz;
+
+	cost = of_get_property(np, "busy-cost-data", &len);
+	if (!cost || !len || len % (2 * sizeof(*cost)))
+		return ERR_PTR(-EINVAL);
+	rows = len / (2 * sizeof(*cost));
+
+	/* Qualcomm's first column is kHz across all speed bins. */
+	frequencies_in_khz = of_device_is_compatible(np->parent, "sched-energy");
+	*nstates = frequencies_in_khz ? cpufreq_table_count_valid_entries(policy) : rows;
+	if (!*nstates)
+		return ERR_PTR(-EINVAL);
+	em = kcalloc(*nstates, sizeof(*em), GFP_KERNEL);
+	if (!em)
+		return ERR_PTR(-ENOMEM);
+
+	if (frequencies_in_khz) {
+		i = 0;
+		cpufreq_for_each_valid_entry(pos, policy->freq_table) {
+			em[i].frequency = pos->frequency;
+			for (j = 0; j < rows - 1; j++)
+				if (be32_to_cpu(cost[2 * j]) >= pos->frequency)
+					break;
+			em[i++].power = be32_to_cpu(cost[2 * j + 1]);
+		}
+		sort(em, *nstates, sizeof(*em), cmp_state_freq, NULL);
+	} else {
+		/* The ARM binding expresses capacities relative to the maximum. */
+		scale = be32_to_cpu(cost[(rows - 1) * 2]);
+		if (!scale) {
+			kfree(em);
+			return ERR_PTR(-EINVAL);
+		}
+		for (i = 0; i < rows; i++) {
+			em[i].frequency = (unsigned long)be32_to_cpu(cost[2 * i]) *
+				policy->cpuinfo.max_freq / scale;
+			em[i].power = be32_to_cpu(cost[2 * i + 1]);
+		}
+	}
+	return em;
 }
 
 static int init_em_dt_callback(struct notifier_block *nb, unsigned long val,
 			       void *data)
 {
 	struct em_data_callback em_cb = EM_DATA_CB(get_power);
-	unsigned long nstates, scale_cpu, max_freq;
 	struct cpufreq_policy *policy = data;
-	const struct property *prop;
 	struct device_node *cn, *cp;
 	struct em_state *em;
-	int cpu, i, ret = 0;
-	const __be32 *tmp;
+	int cpu, nstates, ret = 0;
 
 	if (val != CPUFREQ_NOTIFY)
-		return 0;
+		return NOTIFY_DONE;
 
 	mutex_lock(&em_loading_mutex);
+	cpu = cpumask_first(policy->related_cpus);
+	if (em_cpu_get(cpu))
+		goto registered;
 
-	/* Do not register twice an energy model */
-	for_each_cpu(cpu, policy->cpus) {
-		if (per_cpu(nr_states, cpu) || per_cpu(cpu_em, cpu)) {
-			pr_err("EM of CPU%d already loaded\n", cpu);
-			ret = -EEXIST;
-			goto unlock;
-		}
-	}
-
-	max_freq = policy->cpuinfo.max_freq;
-	if (!max_freq) {
-		pr_err("No policy->max for CPU%d\n", cpu);
-		ret = -EINVAL;
-		goto unlock;
-	}
-
-	cpu = cpumask_first(policy->cpus);
 	cn = of_get_cpu_node(cpu, NULL);
-	if (!cn) {
-		pr_err("No device_node for CPU%d\n", cpu);
-		ret = -ENODEV;
-		goto unlock;
-	}
-
 	cp = of_parse_phandle(cn, "sched-energy-costs", 0);
-	if (!cp) {
-		pr_err("CPU%d node has no sched-energy-costs\n", cpu);
-		ret = -ENODEV;
+	of_node_put(cn);
+	if (!cp)
+		goto unlock;
+
+	em = read_costs(cp, policy, &nstates);
+	of_node_put(cp);
+	if (IS_ERR(em)) {
+		ret = PTR_ERR(em);
 		goto unlock;
 	}
 
-	prop = of_find_property(cp, "busy-cost-data", NULL);
-	if (!prop || !prop->value) {
-		pr_err("No busy-cost-data for CPU%d\n", cpu);
-		ret = -ENODEV;
+	nr_states = nstates;
+	states = em;
+	ret = em_register_perf_domain(policy->related_cpus, nstates, &em_cb);
+	states = NULL;
+	kfree(em);
+	if (ret)
 		goto unlock;
-	}
 
-	nstates = (prop->length / sizeof(u32)) / 2;
-	em = kcalloc(nstates, sizeof(struct em_cap_state), GFP_KERNEL);
-	if (!em) {
-		ret = -ENOMEM;
-		goto unlock;
-	}
-
-	/* Copy the capacity and power cost to the table. */
-	for (i = 0, tmp = prop->value; i < nstates; i++) {
-		em[i].capacity = be32_to_cpup(tmp++);
-		em[i].power = be32_to_cpup(tmp++);
-	}
-
-	/* Get the CPU capacity (according to the EM) */
-	scale_cpu = em[nstates - 1].capacity;
-	if (!scale_cpu) {
-		pr_err("CPU%d: capacity cannot be 0\n", cpu);
-		kfree(em);
-		ret = -EINVAL;
-		goto unlock;
-	}
-
-	/* Re-compute the intermediate frequencies based on the EM. */
-	for (i = 0; i < nstates; i++)
-		em[i].frequency = em[i].capacity * max_freq / scale_cpu;
-
-	/* Assign the table to all CPUs of this policy. */
-	for_each_cpu(i, policy->cpus) {
-		per_cpu(nr_states, i) = nstates;
-		per_cpu(cpu_em, i) = em;
-	}
-
-	pr_info("Registering EM of %*pbl\n", cpumask_pr_args(policy->cpus));
-	em_register_perf_domain(policy->cpus, nstates, &em_cb);
-
-	/* Finish the work when all possible CPUs have been registered. */
-	cpumask_andnot(cpus_to_visit, cpus_to_visit, policy->cpus);
+registered:
+	cpumask_andnot(cpus_to_visit, cpus_to_visit, policy->related_cpus);
 	if (cpumask_empty(cpus_to_visit))
 		schedule_work(&finish_em_loading_work);
-
 unlock:
 	mutex_unlock(&em_loading_mutex);
-
-	return ret;
+	if (ret)
+		pr_err("CPU%d energy model registration failed: %d\n", cpu, ret);
+	return NOTIFY_DONE;
 }
 
 static struct notifier_block init_em_dt_notifier = {
