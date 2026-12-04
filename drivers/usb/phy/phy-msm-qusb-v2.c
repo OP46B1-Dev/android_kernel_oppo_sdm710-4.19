@@ -11,6 +11,7 @@
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/of.h>
+#include <linux/nvmem-consumer.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/power_supply.h>
@@ -20,7 +21,6 @@
 #include <linux/usb/phy.h>
 #include <linux/reset.h>
 #include <linux/debugfs.h>
-#include <linux/hrtimer.h>
 
 /* QUSB2PHY_PWR_CTRL1 register related bits */
 #define PWR_CTRL1_POWR_DOWN		BIT(0)
@@ -66,6 +66,7 @@
 #define BIAS_CTRL_2_OVERRIDE_VAL	0x28
 
 #define DEBUG_CTRL1_OVERRIDE_VAL	0x09
+#define SQ_CTRL_CHIRP_DISABLE		0x20
 
 /* PERIPH_SS_PHY_REFGEN_NORTH_BG_CTRL register bits */
 #define BANDGAP_BYPASS			BIT(0)
@@ -88,6 +89,8 @@ enum qusb_phy_reg {
 	PLL_CORE_INPUT_OVERRIDE,
 	TEST1,
 	BIAS_CTRL_2,
+	SQ_CTRL1,
+	SQ_CTRL2,
 	DEBUG_CTRL1,
 	DEBUG_CTRL2,
 	DEBUG_CTRL3,
@@ -119,8 +122,9 @@ struct qusb_phy {
 	int			host_init_seq_len;
 	int			*qusb_phy_host_init_seq;
 
-	unsigned int		*phy_reg;
-	int			qusb_phy_reg_offset_cnt;
+	u32			phy_reg[USB2_PHY_REG_MAX];
+	u32			sq_ctrl1_default;
+	u32			sq_ctrl2_default;
 
 	u32			tune_val;
 	int			efuse_bit_pos;
@@ -154,7 +158,7 @@ struct qusb_phy {
 
 	bool			override_bias_ctrl2;
 
-	struct hrtimer		timer;
+	bool			host_chirp_erratum;
 };
 
 static void qusb_phy_enable_clocks(struct qusb_phy *qphy, bool on)
@@ -206,22 +210,24 @@ static int qusb_phy_disable_power(struct qusb_phy *qphy)
 	dev_dbg(qphy->phy.dev, "%s:req to turn off regulators\n",
 			__func__);
 
-	ret = regulator_disable(qphy->refgen);
-	if (ret)
-		dev_err(qphy->phy.dev, "Unable to disable refgen:%d\n", ret);
-
-	if (!regulator_is_enabled(qphy->refgen)) {
-		ret = regulator_set_voltage(qphy->refgen, 0,
-					QUSB2PHY_REFGEN_VOL_MAX);
+	if (qphy->refgen) {
+		ret = regulator_disable(qphy->refgen);
 		if (ret)
-			dev_err(qphy->phy.dev,
-				"Unable to set (0) voltage for refgen:%d\n",
-					ret);
+			dev_err(qphy->phy.dev, "Unable to disable refgen:%d\n", ret);
 
-		ret = regulator_set_load(qphy->refgen, 0);
-		if (ret < 0)
-			dev_err(qphy->phy.dev,
-					"Unable to set (0) HPM of refgen\n");
+		if (!regulator_is_enabled(qphy->refgen)) {
+			ret = regulator_set_voltage(qphy->refgen, 0,
+						QUSB2PHY_REFGEN_VOL_MAX);
+			if (ret)
+				dev_err(qphy->phy.dev,
+					"Unable to set (0) voltage for refgen:%d\n",
+						ret);
+
+			ret = regulator_set_load(qphy->refgen, 0);
+			if (ret < 0)
+				dev_err(qphy->phy.dev,
+						"Unable to set (0) HPM of refgen\n");
+		}
 	}
 
 	ret = regulator_disable(qphy->vdda33);
@@ -280,7 +286,7 @@ static int qusb_phy_disable_power(struct qusb_phy *qphy)
 
 static int qusb_phy_enable_power(struct qusb_phy *qphy)
 {
-	int ret = 0;
+	int ret, cleanup;
 
 	mutex_lock(&qphy->lock);
 
@@ -340,24 +346,26 @@ static int qusb_phy_enable_power(struct qusb_phy *qphy)
 		goto unset_vdd33;
 	}
 
-	ret = regulator_set_load(qphy->refgen, QUSB2PHY_REFGEN_HPM_LOAD);
-	if (ret < 0) {
-		dev_err(qphy->phy.dev, "Unable to set HPM of refgen:%d\n", ret);
-		goto disable_vdd33;
-	}
+	if (qphy->refgen) {
+		ret = regulator_set_load(qphy->refgen, QUSB2PHY_REFGEN_HPM_LOAD);
+		if (ret < 0) {
+			dev_err(qphy->phy.dev, "Unable to set HPM of refgen:%d\n", ret);
+			goto disable_vdd33;
+		}
 
-	ret = regulator_set_voltage(qphy->refgen, QUSB2PHY_REFGEN_VOL_MIN,
-						QUSB2PHY_REFGEN_VOL_MAX);
-	if (ret) {
-		dev_err(qphy->phy.dev,
-				"Unable to set voltage for refgen:%d\n", ret);
-		goto put_refgen_lpm;
-	}
+		ret = regulator_set_voltage(qphy->refgen, QUSB2PHY_REFGEN_VOL_MIN,
+							QUSB2PHY_REFGEN_VOL_MAX);
+		if (ret) {
+			dev_err(qphy->phy.dev,
+					"Unable to set voltage for refgen:%d\n", ret);
+			goto put_refgen_lpm;
+		}
 
-	ret = regulator_enable(qphy->refgen);
-	if (ret) {
-		dev_err(qphy->phy.dev, "Unable to enable refgen\n");
-		goto unset_refgen;
+		ret = regulator_enable(qphy->refgen);
+		if (ret) {
+			dev_err(qphy->phy.dev, "Unable to enable refgen\n");
+			goto unset_refgen;
+		}
 	}
 	pr_debug("%s(): QUSB PHY's regulators are turned ON.\n", __func__);
 
@@ -366,59 +374,59 @@ static int qusb_phy_enable_power(struct qusb_phy *qphy)
 	return ret;
 
 unset_refgen:
-	ret = regulator_set_voltage(qphy->refgen, 0, QUSB2PHY_REFGEN_VOL_MAX);
-	if (ret)
+	cleanup = regulator_set_voltage(qphy->refgen, 0, QUSB2PHY_REFGEN_VOL_MAX);
+	if (cleanup)
 		dev_err(qphy->phy.dev,
-			"Unable to set (0) voltage for refgen:%d\n", ret);
+			"Unable to set (0) voltage for refgen:%d\n", cleanup);
 
 put_refgen_lpm:
-	ret = regulator_set_load(qphy->refgen, 0);
-	if (ret < 0)
+	cleanup = regulator_set_load(qphy->refgen, 0);
+	if (cleanup < 0)
 		dev_err(qphy->phy.dev, "Unable to set (0) HPM of refgen\n");
 
 disable_vdd33:
-	ret = regulator_disable(qphy->vdda33);
-	if (ret)
-		dev_err(qphy->phy.dev, "Unable to disable vdda33:%d\n", ret);
+	cleanup = regulator_disable(qphy->vdda33);
+	if (cleanup)
+		dev_err(qphy->phy.dev, "Unable to disable vdda33:%d\n", cleanup);
 
 unset_vdd33:
-	ret = regulator_set_voltage(qphy->vdda33, 0, QUSB2PHY_3P3_VOL_MAX);
-	if (ret)
+	cleanup = regulator_set_voltage(qphy->vdda33, 0, QUSB2PHY_3P3_VOL_MAX);
+	if (cleanup)
 		dev_err(qphy->phy.dev,
-			"Unable to set (0) voltage for vdda33:%d\n", ret);
+			"Unable to set (0) voltage for vdda33:%d\n", cleanup);
 
 put_vdda33_lpm:
-	ret = regulator_set_load(qphy->vdda33, 0);
-	if (ret < 0)
+	cleanup = regulator_set_load(qphy->vdda33, 0);
+	if (cleanup < 0)
 		dev_err(qphy->phy.dev, "Unable to set (0) HPM of vdda33\n");
 
 disable_vdda18:
-	ret = regulator_disable(qphy->vdda18);
-	if (ret)
-		dev_err(qphy->phy.dev, "Unable to disable vdda18:%d\n", ret);
+	cleanup = regulator_disable(qphy->vdda18);
+	if (cleanup)
+		dev_err(qphy->phy.dev, "Unable to disable vdda18:%d\n", cleanup);
 
 unset_vdda18:
-	ret = regulator_set_voltage(qphy->vdda18, 0, QUSB2PHY_1P8_VOL_MAX);
-	if (ret)
+	cleanup = regulator_set_voltage(qphy->vdda18, 0, QUSB2PHY_1P8_VOL_MAX);
+	if (cleanup)
 		dev_err(qphy->phy.dev,
-			"Unable to set (0) voltage for vdda18:%d\n", ret);
+			"Unable to set (0) voltage for vdda18:%d\n", cleanup);
 
 put_vdda18_lpm:
-	ret = regulator_set_load(qphy->vdda18, 0);
-	if (ret < 0)
+	cleanup = regulator_set_load(qphy->vdda18, 0);
+	if (cleanup < 0)
 		dev_err(qphy->phy.dev, "Unable to set LPM of vdda18\n");
 
 disable_vdd:
-	ret = regulator_disable(qphy->vdd);
-	if (ret)
+	cleanup = regulator_disable(qphy->vdd);
+	if (cleanup)
 		dev_err(qphy->phy.dev, "Unable to disable vdd:%d\n",
-							ret);
+							cleanup);
 
 unconfig_vdd:
-	ret = qusb_phy_config_vdd(qphy, false);
-	if (ret)
+	cleanup = qusb_phy_config_vdd(qphy, false);
+	if (cleanup)
 		dev_err(qphy->phy.dev, "Unable unconfig VDD:%d\n",
-							ret);
+							cleanup);
 err_vdd:
 	mutex_unlock(&qphy->lock);
 
@@ -437,10 +445,6 @@ static void qusb_phy_get_tune1_param(struct qusb_phy *qphy)
 	/* get bit mask based on number of bits to use with efuse reg */
 	bit_mask = (bit_mask << qphy->efuse_num_of_bits) - 1;
 
-	/*
-	 * For 8nm zero is treated as a valid efuse value and driver
-	 * should program the tune1 reg based on efuse value
-	 */
 	qphy->tune_val = readl_relaxed(qphy->efuse_reg);
 	pr_debug("%s(): bit_mask:%d efuse based tune1 value:%d\n",
 				__func__, bit_mask, qphy->tune_val);
@@ -448,8 +452,9 @@ static void qusb_phy_get_tune1_param(struct qusb_phy *qphy)
 	qphy->tune_val = TUNE_VAL_MASK(qphy->tune_val,
 				qphy->efuse_bit_pos, bit_mask);
 	reg = readb_relaxed(qphy->base + qphy->phy_reg[PORT_TUNE1]);
-	reg = reg & 0x0f;
-	reg |= (qphy->tune_val << 4);
+	/* On SDM670/710 a zero trim leaves the programmed default in use. */
+	if (qphy->tune_val || !qphy->host_chirp_erratum)
+		reg = (reg & 0x0f) | (qphy->tune_val << 4);
 
 	qphy->tune_val = reg;
 }
@@ -537,13 +542,14 @@ static void qusb_phy_host_init(struct usb_phy *phy)
 					qphy->phy_reg[PORT_TUNE1]);
 	}
 
-	writel_relaxed(qphy->tune_val | BIT(7),
-		qphy->base + qphy->phy_reg[PORT_TUNE1]);
-	pr_debug("%s(): Programming TUNE1 parameter as:%x\n",
-		__func__, readb_relaxed(qphy->base +
-					qphy->phy_reg[PORT_TUNE1]));
-	writel_relaxed(DEBUG_CTRL1_OVERRIDE_VAL,
-		qphy->base + qphy->phy_reg[DEBUG_CTRL1]);
+	reg = qphy->tune_val;
+	if (phy->disable_chirp) {
+		writel_relaxed(reg, qphy->base + qphy->phy_reg[PORT_TUNE1]);
+	} else {
+		writel_relaxed(reg | BIT(7), qphy->base + qphy->phy_reg[PORT_TUNE1]);
+		writel_relaxed(DEBUG_CTRL1_OVERRIDE_VAL,
+			       qphy->base + qphy->phy_reg[DEBUG_CTRL1]);
+	}
 
 	/* if debugfs based tunex params are set, use that value. */
 	for (p_index = 0; p_index < 5; p_index++) {
@@ -676,40 +682,38 @@ static int qusb_phy_init(struct usb_phy *phy)
 	return 0;
 }
 
-static enum hrtimer_restart qusb_dis_ext_pulldown_timer(struct hrtimer *timer)
+static void qusb_phy_disable_chirp(struct usb_phy *phy, bool disable)
 {
-	struct qusb_phy *qphy = container_of(timer, struct qusb_phy, timer);
-	int ret = 0;
+	struct qusb_phy *qphy = container_of(phy, struct qusb_phy, phy);
+	void __iomem *sq1 = qphy->base + qphy->phy_reg[SQ_CTRL1];
+	void __iomem *sq2 = qphy->base + qphy->phy_reg[SQ_CTRL2];
 
-	if (qphy->pinctrl && qphy->atest_usb_suspend) {
-		ret = pinctrl_select_state(qphy->pinctrl,
-				qphy->atest_usb_suspend);
-		if (ret < 0)
-			dev_err(qphy->phy.dev,
-				"pinctrl state suspend select failed\n");
+	mutex_lock(&qphy->lock);
+	if (disable) {
+		qphy->sq_ctrl1_default = readl_relaxed(sq1);
+		qphy->sq_ctrl2_default = readl_relaxed(sq2);
 	}
-
-	return HRTIMER_NORESTART;
+	writel_relaxed(disable ? SQ_CTRL_CHIRP_DISABLE : qphy->sq_ctrl1_default, sq1);
+	readl_relaxed(sq1);
+	writel_relaxed(disable ? SQ_CTRL_CHIRP_DISABLE : qphy->sq_ctrl2_default, sq2);
+	readl_relaxed(sq2);
+	mutex_unlock(&qphy->lock);
 }
 
 static void qusb_phy_enable_ext_pulldown(struct usb_phy *phy)
 {
 	struct qusb_phy *qphy = container_of(phy, struct qusb_phy, phy);
-	int ret = 0;
+	int ret;
 
-	dev_dbg(phy->dev, "%s\n", __func__);
-
-	if (qphy->pinctrl && qphy->atest_usb_active) {
-		ret = pinctrl_select_state(qphy->pinctrl,
-				qphy->atest_usb_active);
-		if (ret < 0) {
-			dev_err(phy->dev,
-					"pinctrl state active select failed\n");
-			return;
-		}
-
-		hrtimer_start(&qphy->timer, ms_to_ktime(10), HRTIMER_MODE_REL);
+	ret = pinctrl_select_state(qphy->pinctrl, qphy->atest_usb_active);
+	if (ret) {
+		dev_err(phy->dev, "cannot enable external pulldown: %d\n", ret);
+		return;
 	}
+	usleep_range(10000, 11000);
+	ret = pinctrl_select_state(qphy->pinctrl, qphy->atest_usb_suspend);
+	if (ret)
+		dev_err(phy->dev, "cannot disable external pulldown: %d\n", ret);
 }
 
 static void qusb_phy_shutdown(struct usb_phy *phy)
@@ -746,6 +750,7 @@ static int qusb_phy_set_suspend(struct usb_phy *phy, int suspend)
 {
 	struct qusb_phy *qphy = container_of(phy, struct qusb_phy, phy);
 	u32 linestate = 0, intr_mask = 0;
+	int ret;
 
 	if (qphy->suspended == suspend) {
 		if (qphy->phy.flags & PHY_SUS_OVERRIDE)
@@ -842,7 +847,9 @@ suspend:
 				wmb();
 			}
 		} else { /* Cable connect case */
-			qusb_phy_enable_power(qphy);
+			ret = qusb_phy_enable_power(qphy);
+			if (ret)
+				return ret;
 			qusb_phy_enable_clocks(qphy, true);
 		}
 		qphy->suspended = false;
@@ -1083,6 +1090,8 @@ static int qusb2_get_regulators(struct qusb_phy *qphy)
 		return PTR_ERR(qphy->vdda18);
 	}
 
+	if (!of_find_property(dev->of_node, "refgen-supply", NULL))
+		return 0;
 	qphy->refgen = devm_regulator_get(dev, "refgen");
 	if (IS_ERR(qphy->refgen)) {
 		dev_err(dev, "unable to get refgen supply\n");
@@ -1092,12 +1101,64 @@ static int qusb2_get_regulators(struct qusb_phy *qphy)
 	return 0;
 }
 
+static struct pinctrl_state *qusb_phy_lookup_state(struct pinctrl *pinctrl,
+					   const char *name, const char *alias)
+{
+	struct pinctrl_state *state = pinctrl_lookup_state(pinctrl, name);
+
+	if (state == ERR_PTR(-ENODEV))
+		state = pinctrl_lookup_state(pinctrl, alias);
+	return state;
+}
+
+static int qusb_phy_init_pulldown(struct qusb_phy *qphy)
+{
+	qphy->pinctrl = devm_pinctrl_get(qphy->phy.dev);
+	if (IS_ERR_OR_NULL(qphy->pinctrl))
+		return qphy->pinctrl == ERR_PTR(-EPROBE_DEFER) ? -EPROBE_DEFER : 0;
+
+	qphy->atest_usb_suspend = qusb_phy_lookup_state(qphy->pinctrl,
+					"atest_usb13_suspend", "suspend");
+	qphy->atest_usb_active = qusb_phy_lookup_state(qphy->pinctrl,
+					"atest_usb13_active", "active");
+	if (qphy->atest_usb_suspend == ERR_PTR(-EPROBE_DEFER) ||
+	    qphy->atest_usb_active == ERR_PTR(-EPROBE_DEFER))
+		return -EPROBE_DEFER;
+	if (!IS_ERR_OR_NULL(qphy->atest_usb_suspend) &&
+	    !IS_ERR_OR_NULL(qphy->atest_usb_active))
+		qphy->phy.start_port_reset = qusb_phy_enable_ext_pulldown;
+	return 0;
+}
+
+static int qusb_phy_read_offsets(struct qusb_phy *qphy)
+{
+	struct device_node *np = qphy->phy.dev->of_node;
+	const char *prop = "qcom,qusb-phy-reg-offset";
+	int count, ret;
+
+	count = of_property_count_u32_elems(np, prop);
+	if (count != USB2_PHY_REG_MAX && count != USB2_PHY_REG_MAX - 2)
+		return -EINVAL;
+	ret = of_property_read_u32_array(np, prop, qphy->phy_reg, count);
+	if (ret)
+		return ret;
+	if (count == USB2_PHY_REG_MAX - 2) {
+		/* The 4.19 binding omits the SDM670/710 squelch registers. */
+		memmove(&qphy->phy_reg[DEBUG_CTRL1], &qphy->phy_reg[SQ_CTRL1],
+			(USB2_PHY_REG_MAX - DEBUG_CTRL1) * sizeof(u32));
+		qphy->phy_reg[SQ_CTRL1] = 0x228;
+		qphy->phy_reg[SQ_CTRL2] = 0x22c;
+	}
+	return 0;
+}
+
 static int qusb_phy_probe(struct platform_device *pdev)
 {
 	struct qusb_phy *qphy;
 	struct device *dev = &pdev->dev;
 	struct resource *res;
 	int ret = 0, size = 0;
+	u32 rev = 0;
 
 	qphy = devm_kzalloc(dev, sizeof(*qphy), GFP_KERNEL);
 	if (!qphy)
@@ -1269,29 +1330,10 @@ static int qusb_phy_probe(struct platform_device *pdev)
 		}
 	}
 
-	size = 0;
-	of_get_property(dev->of_node, "qcom,qusb-phy-reg-offset", &size);
-	if (size) {
-		qphy->phy_reg = devm_kzalloc(dev, size, GFP_KERNEL);
-		if (qphy->phy_reg) {
-			qphy->qusb_phy_reg_offset_cnt =
-				size / sizeof(*qphy->phy_reg);
-			if (qphy->qusb_phy_reg_offset_cnt != USB2_PHY_REG_MAX) {
-				dev_err(dev, "invalid reg offset count\n");
-				return -EINVAL;
-			}
-
-			of_property_read_u32_array(dev->of_node,
-					"qcom,qusb-phy-reg-offset",
-					qphy->phy_reg,
-					qphy->qusb_phy_reg_offset_cnt);
-		} else {
-			dev_err(dev, "err mem alloc for qusb_phy_reg_offset\n");
-			return -ENOMEM;
-		}
-	} else {
-		dev_err(dev, "err provide qcom,qmp-phy-reg-offset\n");
-		return -EINVAL;
+	ret = qusb_phy_read_offsets(qphy);
+	if (ret) {
+		dev_err(dev, "invalid QUSB PHY register offsets: %d\n", ret);
+		return ret;
 	}
 
 	size = 0;
@@ -1349,41 +1391,22 @@ static int qusb_phy_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	qphy->pinctrl = devm_pinctrl_get(dev);
-	if (IS_ERR(qphy->pinctrl)) {
-		ret = PTR_ERR(qphy->pinctrl);
-		if (ret == -EPROBE_DEFER)
-			return ret;
-		dev_err(dev, "pinctrl not available\n");
-		goto skip_pinctrl_config;
-	}
-	qphy->atest_usb_suspend = pinctrl_lookup_state(qphy->pinctrl,
-							"atest_usb13_suspend");
-
-	if (IS_ERR(qphy->atest_usb_suspend) &&
-			PTR_ERR(qphy->atest_usb_suspend) == -ENODEV) {
-		qphy->atest_usb_suspend = pinctrl_lookup_state(qphy->pinctrl,
-								"suspend");
-		if (IS_ERR(qphy->atest_usb_suspend)) {
-			dev_err(dev, "pinctrl lookup suspend failed\n");
-			goto skip_pinctrl_config;
+	qphy->host_chirp_erratum = of_property_read_bool(dev->of_node,
+							"qcom,host-chirp-erratum");
+	if (qphy->host_chirp_erratum) {
+		if (of_find_property(dev->of_node, "nvmem-cells", NULL)) {
+			ret = nvmem_cell_read_u32(dev, "minor_rev", &rev);
+			if (ret)
+				return ret;
 		}
+		if (!(rev & GENMASK(29, 28)))
+			qphy->phy.disable_chirp = qusb_phy_disable_chirp;
 	}
 
-	qphy->atest_usb_active = pinctrl_lookup_state(qphy->pinctrl,
-							"atest_usb13_active");
-	if (IS_ERR(qphy->atest_usb_active) &&
-			PTR_ERR(qphy->atest_usb_active) == -ENODEV) {
-		qphy->atest_usb_active = pinctrl_lookup_state(qphy->pinctrl,
-							"active");
-		if (IS_ERR(qphy->atest_usb_active))
-			dev_err(dev, "pinctrl lookup active failed\n");
-	}
+	ret = qusb_phy_init_pulldown(qphy);
+	if (ret)
+		return ret;
 
-	hrtimer_init(&qphy->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	qphy->timer.function = qusb_dis_ext_pulldown_timer;
-
-skip_pinctrl_config:
 	mutex_init(&qphy->lock);
 	platform_set_drvdata(pdev, qphy);
 
@@ -1395,7 +1418,6 @@ skip_pinctrl_config:
 	qphy->phy.notify_connect        = qusb_phy_notify_connect;
 	qphy->phy.notify_disconnect     = qusb_phy_notify_disconnect;
 	qphy->phy.drive_dp_pulse	= msm_qusb_phy_drive_dp_pulse;
-	qphy->phy.start_port_reset	= qusb_phy_enable_ext_pulldown;
 
 	ret = usb_add_phy_dev(&qphy->phy);
 	if (ret)

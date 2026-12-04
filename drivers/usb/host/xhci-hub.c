@@ -1192,7 +1192,7 @@ int xhci_hub_control(struct usb_hcd *hcd, u16 typeReq, u16 wValue,
 	u16 test_mode = 0;
 	struct xhci_hub *rhub;
 	struct xhci_port **ports;
-	enum usb_device_speed s = hcd->self.root_hub->speed;
+	bool reset_usb2_port = false;
 
 	rhub = xhci_get_rhub(hcd);
 	ports = rhub->ports;
@@ -1445,10 +1445,7 @@ int xhci_hub_control(struct usb_hcd *hcd, u16 typeReq, u16 wValue,
 			writel(temp, ports[wIndex]->addr);
 
 			temp = readl(ports[wIndex]->addr);
-
-			if (s == USB_SPEED_HIGH)
-				usb_phy_start_port_reset(hcd->usb_phy);
-
+			reset_usb2_port = hcd->self.root_hub->speed == USB_SPEED_HIGH;
 			xhci_dbg(xhci, "set port reset, actual port %d status  = 0x%x\n", wIndex, temp);
 			break;
 		case USB_PORT_FEAT_REMOTE_WAKE_MASK:
@@ -1580,6 +1577,8 @@ error:
 		retval = -EPIPE;
 	}
 	spin_unlock_irqrestore(&xhci->lock, flags);
+	if (reset_usb2_port)
+		usb_phy_start_port_reset(hcd->usb_phy);
 	return retval;
 }
 
