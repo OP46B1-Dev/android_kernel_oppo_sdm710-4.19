@@ -249,11 +249,13 @@ static const struct of_device_id qpnp_coincell_match_table[] = {
 	{}
 };
 
+MODULE_DEVICE_TABLE(of, qpnp_coincell_match_table);
+
 static const struct platform_device_id qpnp_coincell_id[] = {
 	{ QPNP_COINCELL_DRIVER_NAME, 0 },
 	{}
 };
-MODULE_DEVICE_TABLE(spmi, qpnp_coincell_id);
+MODULE_DEVICE_TABLE(platform, qpnp_coincell_id);
 
 static struct platform_driver qpnp_coincell_driver = {
 	.driver	= {
