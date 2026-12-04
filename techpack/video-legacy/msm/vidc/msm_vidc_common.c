@@ -1114,36 +1114,20 @@ static void update_capability(struct msm_vidc_codec_capability *in,
 	}
 }
 
-static int msm_vidc_capabilities(struct msm_vidc_core *core)
+static void msm_vidc_apply_capabilities(struct msm_vidc_core *core,
+		struct msm_vidc_codec_capability *caps, u32 count)
 {
-	int rc = 0;
-	struct msm_vidc_codec_capability *platform_caps;
-	int i, j, num_platform_caps;
+	u32 i, j;
 
-	if (!core || !core->capabilities) {
-		d_vpr_e("%s: invalid params %pK\n", __func__, core);
-		return -EINVAL;
-	}
-	platform_caps = core->resources.codec_caps;
-	num_platform_caps = core->resources.codec_caps_count;
-
-	d_vpr_h("%s: num caps %d\n", __func__, num_platform_caps);
-	/* loop over each platform capability */
-	for (i = 0; i < num_platform_caps; i++) {
-		/* select matching core codec and update it */
+	for (i = 0; i < count; i++) {
 		for (j = 0; j < core->resources.codecs_count; j++) {
-			if ((platform_caps[i].domains &
-				core->capabilities[j].domain) &&
-				(platform_caps[i].codecs &
-				core->capabilities[j].codec)) {
-				/* update core capability */
-				update_capability(&platform_caps[i],
-					&core->capabilities[j]);
-			}
+			struct msm_vidc_capability *cap = &core->capabilities[j];
+
+			if ((caps[i].domains & cap->domain) &&
+			    (caps[i].codecs & cap->codec))
+				update_capability(&caps[i], cap);
 		}
 	}
-
-	return rc;
 }
 
 static void handle_sys_init_done(enum hal_command_response cmd, void *data)
@@ -3171,14 +3155,10 @@ static int msm_comm_init_core(struct msm_vidc_inst *inst)
 		core->capabilities[i].codec =
 				core->resources.codecs[i].codec;
 	}
-	rc = msm_vidc_capabilities(core);
-	if (rc) {
-		s_vpr_e(inst->sid,
-			"%s: default capabilities failed\n", __func__);
-		kfree(core->capabilities);
-		core->capabilities = NULL;
-		goto fail_core_init;
-	}
+	msm_vidc_apply_capabilities(core, core->resources.codec_caps,
+				    core->resources.codec_caps_count);
+	msm_vidc_apply_capabilities(core, core->platform_data->sku_caps,
+				    core->platform_data->sku_caps_count);
 	s_vpr_h(inst->sid, "%s: done\n", __func__);
 core_already_inited:
 	change_inst_state(inst, MSM_VIDC_CORE_INIT);
