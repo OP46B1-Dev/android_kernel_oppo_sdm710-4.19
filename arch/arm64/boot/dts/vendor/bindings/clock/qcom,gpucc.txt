@@ -3,6 +3,9 @@ Qualcomm Technologies, Inc. Graphics Clock & Reset Controller Binding
 
 Required properties :
 - compatible: shall contain one of the following:
+		"qcom,gpucc-sdm670", "qcom,gfxcc-sdm670",
+		"qcom,gpucc-sdm845", "qcom,gfxcc-sdm845",
+		"qcom,gpucc-sdm845-v2", "qcom,gfxcc-sdm845-v2",
 		"qcom,gpucc-kona"
 		"qcom,lito-gpucc".
 		"qcom,bengal-gpucc"
@@ -19,6 +22,13 @@ Required properties :
 - #reset-cells: from common reset binding, shall contain 1.
 - vdd_cx-supply: The vdd_cx logic rail supply.
 - vdd_mx-supply: The vdd_mx logic rail supply.
+
+On SDM670, SDM710 and SDM845 the gpucc and gfxcc nodes share the same
+register range. The gpucc node supplies the GPU PLLs, GMU clocks and
+resets. The gfxcc node supplies the PLL0 even output, GFX3D source and
+GFX3D clock. It requires vdd_gfx-supply in place of vdd_cx-supply and
+vdd_mx-supply and omits #reset-cells. Clock and reset indices are
+defined in <dt-bindings/clock/qcom,gpucc-sdm845.h>.
 
 Optional properties :
 - #power-domain-cells : from generic power domain binding, shall contain 1.

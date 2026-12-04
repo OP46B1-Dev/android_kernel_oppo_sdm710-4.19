@@ -109,29 +109,37 @@ struct limits_dcvs_hw {
 LIST_HEAD(lmh_dcvs_hw_list);
 DEFINE_MUTEX(lmh_dcvs_list_access);
 
-static void limits_dcvs_get_freq_limits(struct limits_dcvs_hw *hw)
+static bool limits_dcvs_get_freq_limits(struct limits_dcvs_hw *hw)
 {
-	unsigned long freq_ceil = UINT_MAX, freq_floor = 0;
-	struct device *cpu_dev = NULL;
-	uint32_t cpu, idx = 0;
+	unsigned long freq;
+	struct dev_pm_opp *opp;
+	struct device *dev;
+	unsigned int cpu, idx = 0;
 
 	for_each_cpu(cpu, &hw->core_map) {
-		freq_ceil = UINT_MAX;
-		freq_floor = 0;
-		cpu_dev = get_cpu_device(cpu);
-		if (!cpu_dev) {
-			pr_err("Error in get CPU%d device\n", cpu);
-			idx++;
-			continue;
-		}
+		dev = get_cpu_device(cpu);
+		if (!dev)
+			break;
+		freq = ULONG_MAX;
+		opp = dev_pm_opp_find_freq_floor(dev, &freq);
+		if (IS_ERR(opp))
+			break;
+		dev_pm_opp_put(opp);
+		hw->max_freq[idx] = freq / 1000;
 
-		dev_pm_opp_find_freq_floor(cpu_dev, &freq_ceil);
-		dev_pm_opp_find_freq_ceil(cpu_dev, &freq_floor);
-
-		hw->max_freq[idx] = freq_ceil / 1000;
-		hw->min_freq[idx] = freq_floor / 1000;
-		idx++;
+		freq = 0;
+		opp = dev_pm_opp_find_freq_ceil(dev, &freq);
+		if (IS_ERR(opp))
+			break;
+		dev_pm_opp_put(opp);
+		hw->min_freq[idx++] = freq / 1000;
 	}
+
+	if (idx == cpumask_weight(&hw->core_map))
+		return true;
+
+	hw->max_freq[0] = U32_MAX;
+	return false;
 }
 
 static unsigned long limits_mitigation_notify(struct limits_dcvs_hw *hw)
@@ -165,11 +173,10 @@ static unsigned long limits_mitigation_notify(struct limits_dcvs_hw *hw)
 		if (PTR_ERR(opp_entry) == -ERANGE) {
 			opp_entry = dev_pm_opp_find_freq_ceil(cpu_dev,
 								&freq_val);
-			if (IS_ERR(opp_entry))
-				dev_err(cpu_dev,
-					"frequency:%lu. opp error:%ld\n",
-					freq_val, PTR_ERR(opp_entry));
 		}
+		if (IS_ERR(opp_entry))
+			goto notify_exit;
+		dev_pm_opp_put(opp_entry);
 		if (FREQ_HZ_TO_KHZ(freq_val) == hw->max_freq[idx]) {
 			max_cpu_ct++;
 			if (max_cpu_limit < hw->max_freq[idx])
@@ -202,8 +209,8 @@ static void limits_dcvs_poll(struct work_struct *work)
 	int cpu_ct = 0, cpu = 0, idx = 0;
 
 	mutex_lock(&hw->access_lock);
-	if (hw->max_freq[0] == U32_MAX)
-		limits_dcvs_get_freq_limits(hw);
+	if (hw->max_freq[0] == U32_MAX && !limits_dcvs_get_freq_limits(hw))
+		goto poll_again;
 	max_limit = limits_mitigation_notify(hw);
 	for_each_cpu(cpu, &hw->core_map) {
 		if (max_limit >= hw->max_freq[idx])
@@ -214,10 +221,13 @@ static void limits_dcvs_poll(struct work_struct *work)
 		writel_relaxed(0xFF, hw->int_clr_reg);
 		hw->is_irq_enabled = true;
 		enable_irq(hw->irq_num);
-	} else {
-		mod_delayed_work(system_highpri_wq, &hw->freq_poll_work,
-			 msecs_to_jiffies(LIMITS_POLLING_DELAY_MS));
+		mutex_unlock(&hw->access_lock);
+		return;
 	}
+
+poll_again:
+	mod_delayed_work(system_highpri_wq, &hw->freq_poll_work,
+			 msecs_to_jiffies(LIMITS_POLLING_DELAY_MS));
 	mutex_unlock(&hw->access_lock);
 }
 
@@ -438,8 +448,8 @@ static void register_cooling_device(struct work_struct *work)
 
 	mutex_lock(&lmh_dcvs_list_access);
 	list_for_each_entry(hw, &lmh_dcvs_hw_list, list) {
-		if (hw->max_freq[0] == U32_MAX)
-			limits_dcvs_get_freq_limits(hw);
+		if (hw->max_freq[0] == U32_MAX && !limits_dcvs_get_freq_limits(hw))
+			continue;
 
 		idx = 0;
 		for_each_cpu(cpu, &hw->core_map) {
