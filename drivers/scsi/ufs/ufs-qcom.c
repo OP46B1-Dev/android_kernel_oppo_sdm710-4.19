@@ -2055,10 +2055,8 @@ static int ufs_qcom_parse_reg_info(struct ufs_qcom_host *host, char *name,
 	}
 
 	snprintf(prop_name, MAX_PROP_SIZE, "%s-supply", name);
-	if (!of_parse_phandle(np, prop_name, 0)) {
-		dev_info(dev, "%s: Unable to find %s regulator, assuming enabled\n",
-			 __func__, prop_name);
-		ret = -ENODEV;
+	if (!of_find_property(np, prop_name, NULL)) {
+		dev_dbg(dev, "%s supply is not specified\n", name);
 		goto out;
 	}
 
@@ -2085,6 +2083,7 @@ static int ufs_qcom_parse_reg_info(struct ufs_qcom_host *host, char *name,
 		ret = PTR_ERR(vreg->reg);
 		dev_err(dev, "%s: %s get failed, err=%d\n",
 			__func__, vreg->name, ret);
+		return ret;
 	}
 
 	snprintf(prop_name, MAX_PROP_SIZE, "%s-min-uV", name);
@@ -2186,9 +2185,18 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		goto out_variant_clear;
 	}
 
-	err = ufs_qcom_pm_qos_init(host);
+	err = ufs_qcom_parse_reg_info(host, "qcom,vddp-ref-clk",
+				      &host->vddp_ref_clk);
 	if (err)
-		dev_info(dev, "%s: PM QoS will be disabled\n", __func__);
+		goto out_variant_clear;
+	err = ufs_qcom_parse_reg_info(host, "qcom,vccq-parent",
+				      &host->vccq_parent);
+	if (err)
+		goto out_variant_clear;
+	err = ufs_qcom_parse_reg_info(host, "qcom,vccq2-parent",
+				      &host->vccq2_parent);
+	if (err)
+		goto out_variant_clear;
 
 	/* restore the secure configuration */
 	ufs_qcom_update_sec_cfg(hba, true);
@@ -2234,22 +2242,19 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	ufs_qcom_phy_save_controller_version(host->generic_phy,
 		host->hw_ver.major, host->hw_ver.minor, host->hw_ver.step);
 
-	err = ufs_qcom_parse_reg_info(host, "qcom,vddp-ref-clk",
-				      &host->vddp_ref_clk);
-
-	phy_init(host->generic_phy);
+	err = phy_init(host->generic_phy);
+	if (err)
+		goto out_unregister_bus;
 
 	if (host->vddp_ref_clk) {
 		err = ufs_qcom_enable_vreg(dev, host->vddp_ref_clk);
 		if (err) {
 			dev_err(dev, "%s: failed enabling ref clk supply: %d\n",
 				__func__, err);
-			goto out_unregister_bus;
+			goto out_exit_phy;
 		}
 	}
 
-	err = ufs_qcom_parse_reg_info(host, "qcom,vccq-parent",
-				      &host->vccq_parent);
 	if (host->vccq_parent) {
 		err = ufs_qcom_config_vreg(hba->dev, host->vccq_parent, true);
 		if (err) {
@@ -2259,20 +2264,22 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		}
 	}
 
-	err = ufs_qcom_parse_reg_info(host, "qcom,vccq2-parent",
-				      &host->vccq2_parent);
 	if (host->vccq2_parent) {
 		err = ufs_qcom_config_vreg(hba->dev, host->vccq2_parent, true);
 		if (err) {
 			dev_err(dev, "%s: failed vccq2-parent set load: %d\n",
 				__func__, err);
-			goto out_disable_vddp;
+			goto out_reset_vccq;
 		}
 	}
 
 	err = ufs_qcom_init_lane_clks(host);
 	if (err)
-		goto out_set_load_vccq_parent;
+		goto out_reset_vccq2;
+
+	err = ufs_qcom_pm_qos_init(host);
+	if (err)
+		dev_info(dev, "%s: PM QoS will be disabled\n", __func__);
 
 	ufs_qcom_parse_lpm(host);
 	if (host->disable_lpm)
@@ -2299,16 +2306,18 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	goto out;
 
-out_set_load_vccq_parent:
-	if (host->vccq_parent)
-		ufs_qcom_config_vreg(hba->dev, host->vccq_parent, false);
+out_reset_vccq2:
 	if (host->vccq2_parent)
 		ufs_qcom_config_vreg(hba->dev, host->vccq2_parent, false);
+out_reset_vccq:
+	if (host->vccq_parent)
+		ufs_qcom_config_vreg(hba->dev, host->vccq_parent, false);
 out_disable_vddp:
 	if (host->vddp_ref_clk)
 		ufs_qcom_disable_vreg(dev, host->vddp_ref_clk);
-out_unregister_bus:
+out_exit_phy:
 	phy_exit(host->generic_phy);
+out_unregister_bus:
 	msm_bus_scale_unregister_client(host->bus_vote.client_handle);
 out_variant_clear:
 	devm_kfree(dev, host);

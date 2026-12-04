@@ -23,6 +23,11 @@
 
 unsigned int storage_type = SDCC_CE;
 
+#ifdef CONFIG_QTI_CRYPTO_LEGACY_TZ
+bool crypto_qti_legacy_tz __ro_after_init;
+EXPORT_SYMBOL_GPL(crypto_qti_legacy_tz);
+#endif
+
 int crypto_qti_program_key(struct crypto_vops_qti_entry *ice_entry,
 			   const struct blk_crypto_key *key,
 			   unsigned int slot, unsigned int data_unit_mask,
@@ -39,7 +44,7 @@ int crypto_qti_program_key(struct crypto_vops_qti_entry *ice_entry,
 		u32 words[BLK_CRYPTO_MAX_WRAPPED_KEY_SIZE / sizeof(u32)];
 	} key_new;
 
-	if (IS_ENABLED(CONFIG_QTI_CRYPTO_LEGACY_TZ) &&
+	if (crypto_qti_legacy_tz &&
 	    (key->is_hw_wrapped || key->size != 64))
 		return -EOPNOTSUPP;
 
@@ -50,7 +55,7 @@ int crypto_qti_program_key(struct crypto_vops_qti_entry *ice_entry,
 	tzbuf = shm.vaddr;
 
 	memcpy(key_new.bytes, key->raw, key->size);
-	if (!IS_ENABLED(CONFIG_QTI_CRYPTO_LEGACY_TZ) && !key->is_hw_wrapped) {
+	if (!crypto_qti_legacy_tz && !key->is_hw_wrapped) {
 		for (i = 0; i < ARRAY_SIZE(key_new.words); i++)
 			__cpu_to_be32s(&key_new.words[i]);
 	}
@@ -67,12 +72,11 @@ int crypto_qti_program_key(struct crypto_vops_qti_entry *ice_entry,
 	desc.args[4] = data_unit_mask;
 	desc.args[5] = storage_type;
 
-	if (IS_ENABLED(CONFIG_QTI_CRYPTO_LEGACY_TZ)) {
+	if (crypto_qti_legacy_tz) {
 		smc_id = TZ_ES_CONFIG_SET_ICE_KEY_ID;
 		desc.arginfo = TZ_ES_CONFIG_SET_ICE_KEY_PARAM_ID;
 		desc.args[5] = 0;
 	}
-
 
 	err = scm_call2_noretry(smc_id, &desc);
 	if (err)
@@ -97,7 +101,7 @@ int crypto_qti_invalidate_key(
 	desc.args[0] = slot;
 	desc.args[1] = storage_type;
 
-	if (IS_ENABLED(CONFIG_QTI_CRYPTO_LEGACY_TZ)) {
+	if (crypto_qti_legacy_tz) {
 		smc_id = TZ_ES_INVALIDATE_ICE_KEY_ID;
 		desc.arginfo = TZ_ES_INVALIDATE_ICE_KEY_PARAM_ID;
 		desc.args[1] = 0;
@@ -176,7 +180,13 @@ static int crypto_qti_storage_type(unsigned int *s_type)
 
 static int __init crypto_qti_init(void)
 {
+#ifdef CONFIG_QTI_CRYPTO_LEGACY_TZ
+	crypto_qti_legacy_tz = scm_is_call_available(SCM_SVC_ES,
+					TZ_ES_CONFIG_SET_ICE_KEY_CE_TYPE) == 0;
+	if (crypto_qti_legacy_tz)
+		return 0;
+#endif
 	return crypto_qti_storage_type(&storage_type);
 }
 
-module_init(crypto_qti_init);
+subsys_initcall(crypto_qti_init);
