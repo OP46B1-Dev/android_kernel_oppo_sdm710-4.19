@@ -17,6 +17,7 @@
 enum clock_properties {
 	CLOCK_PROP_HAS_SCALING = 1 << 0,
 	CLOCK_PROP_HAS_MEM_RETENTION    = 1 << 1,
+	CLOCK_PROP_DISABLE_MEMCORE_ONLY = 1 << 2,
 };
 
 static struct memory_limit_table memory_limit_tbl_mbytes[] = {
@@ -652,6 +653,7 @@ static int msm_vidc_load_clock_table(
 		of_property_read_string_index(pdev->dev.of_node,
 				"clock-names", c, &vc->name);
 
+		vc->disable_memcore_only = clock_props[c] & CLOCK_PROP_DISABLE_MEMCORE_ONLY;
 		if (clock_props[c] & CLOCK_PROP_HAS_SCALING) {
 			vc->has_scaling = true;
 		} else {
