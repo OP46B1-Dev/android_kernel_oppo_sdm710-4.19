@@ -2,4 +2,8 @@ menu "Tech packages"
 
 source "techpack/data/Kconfig"
 
+config SND_SOC_AQT1000
+	tristate "Qualcomm AQT1000 I2C audio codec"
+	depends on ARCH_SDM670 && SND_SOC && I2C && m
+
 endmenu

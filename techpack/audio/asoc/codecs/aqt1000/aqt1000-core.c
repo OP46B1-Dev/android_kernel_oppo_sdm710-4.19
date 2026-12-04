@@ -141,41 +141,25 @@ done:
 static int aqt1000_i2c_write(struct aqt1000 *aqt1000, unsigned short reg,
 			     void *val, int bytes)
 {
-	struct i2c_msg *msg;
-	int ret = 0;
-	u8 reg_addr = 0;
-	u8 data[bytes + 1];
-	struct aqt1000_i2c *aqt1000_i2c;
-	u8 *value = (u8 *)val;
+	struct i2c_client *client = aqt1000->i2c_dev.client;
+	u8 *data;
+	int ret;
 
-	aqt1000_i2c = &aqt1000->i2c_dev;
-	if (aqt1000_i2c == NULL || aqt1000_i2c->client == NULL) {
-		pr_err("%s: Failed to get device info\n", __func__);
+	if (!client)
 		return -ENODEV;
-	}
-	reg_addr = (u8)reg;
-	msg = &aqt1000_i2c->xfer_msg[0];
-	msg->addr = aqt1000_i2c->client->addr;
-	msg->len = bytes + 1;
-	msg->flags = 0;
+
+	data = kmalloc(bytes + 1, GFP_KERNEL);
+	if (!data)
+		return -ENOMEM;
 	data[0] = reg;
-	data[1] = *value;
-	msg->buf = data;
-	ret = i2c_transfer(aqt1000_i2c->client->adapter,
-			   aqt1000_i2c->xfer_msg, 1);
-	/* Try again if the write fails */
-	if (ret != 1) {
-		ret = i2c_transfer(aqt1000_i2c->client->adapter,
-						aqt1000_i2c->xfer_msg, 1);
-		if (ret != 1) {
-			dev_err(aqt1000->dev,
-				"%s: I2C write failed, reg: 0x%x ret: %d\n",
-				__func__, reg, ret);
-			return ret;
-		}
-	}
-	dev_dbg(aqt1000->dev, "%s: write success register = %x val = %x\n",
-		__func__, reg, data[1]);
+	memcpy(data + 1, val, bytes);
+
+	ret = i2c_master_send(client, data, bytes + 1);
+	if (ret != bytes + 1)
+		ret = i2c_master_send(client, data, bytes + 1);
+	kfree(data);
+	if (ret != bytes + 1)
+		return ret < 0 ? ret : -EIO;
 	return 0;
 }
 
