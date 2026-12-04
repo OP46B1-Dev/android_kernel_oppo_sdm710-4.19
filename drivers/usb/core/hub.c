@@ -24,6 +24,7 @@
 #include <linux/usbdevice_fs.h>
 #include <linux/usb/hcd.h>
 #include <linux/usb/otg.h>
+#include <linux/usb/phy.h>
 #include <linux/usb/quirks.h>
 #include <linux/workqueue.h>
 #include <linux/mutex.h>
@@ -5075,6 +5076,9 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
 	struct usb_device *udev = port_dev->child;
 	static int unreliable_port = -1;
 	bool retry_locked;
+	bool try_chirp = !hdev->parent && hdev->speed == USB_SPEED_HIGH &&
+		hcd->usb_phy && hcd->usb_phy->disable_chirp;
+	bool chirp_disabled = false;
 
 	/* Disconnect any existing devices under this port */
 	if (udev) {
@@ -5131,6 +5135,7 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
 
 	status = 0;
 
+retry_enum:
 	for (i = 0; i < SET_CONFIG_TRIES; i++) {
 		usb_lock_port(port_dev);
 		mutex_lock(hcd->address0_mutex);
@@ -5161,6 +5166,7 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
 
 		choose_devnum(udev);
 		if (udev->devnum <= 0) {
+			try_chirp = false;
 			status = -ENOTCONN;	/* Don't retry */
 			goto loop;
 		}
@@ -5170,6 +5176,11 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
 		if (status < 0)
 			goto loop;
 
+		try_chirp = false;
+		if (chirp_disabled) {
+			hcd->usb_phy->disable_chirp(hcd->usb_phy, false);
+			chirp_disabled = false;
+		}
 		mutex_unlock(hcd->address0_mutex);
 		usb_unlock_port(port_dev);
 		retry_locked = false;
@@ -5286,12 +5297,22 @@ loop:
 	if (hub->hdev->parent ||
 			!hcd->driver->port_handed_over ||
 			!(hcd->driver->port_handed_over)(hcd, port1)) {
+		if (try_chirp &&
+		    !hub_port_status(hub, port1, &portstatus, &portchange) &&
+		    (portstatus & USB_PORT_STAT_CONNECTION)) {
+			try_chirp = false;
+			hcd->usb_phy->disable_chirp(hcd->usb_phy, true);
+			chirp_disabled = true;
+			goto retry_enum;
+		}
 		if (status != -ENOTCONN && status != -ENODEV)
 			dev_err(&port_dev->dev,
 					"unable to enumerate USB device\n");
 	}
 
 done:
+	if (chirp_disabled)
+		hcd->usb_phy->disable_chirp(hcd->usb_phy, false);
 	hub_port_disable(hub, port1, 1);
 	if (hcd->driver->relinquish_port && !hub->hdev->parent) {
 		if (status != -ENOTCONN && status != -ENODEV)

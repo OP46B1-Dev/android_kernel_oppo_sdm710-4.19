@@ -146,7 +146,7 @@ struct usb_phy {
 
 	/* enable/disable VBUS */
 	int	(*set_vbus)(struct usb_phy *x, int on);
-	/* callback to indicate port is being reset or reset the port */
+	/* Called in task context after asserting a USB2 root port reset. */
 	void	(*start_port_reset)(struct usb_phy *x);
 
 	/* effective for B devices, ignored for A-peripheral */
@@ -183,6 +183,8 @@ struct usb_phy {
 	/* for notification of usb_phy_dbg_events */
 	void    (*dbg_event)(struct usb_phy *x,
 			char *event, int msg1, int msg2);
+
+	void	(*disable_chirp)(struct usb_phy *x, bool disable);
 
 };
 

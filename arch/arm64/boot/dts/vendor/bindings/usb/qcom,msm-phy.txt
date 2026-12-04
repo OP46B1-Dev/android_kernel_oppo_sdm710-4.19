@@ -175,7 +175,10 @@ Required properties:
    and reset lines used by this controller.
  - reset-names: reset signal name strings sorted in the same order as the resets
    property.
- - qcom,qusb-phy-reg-offset: Provides important phy register offsets in an order defined in phy driver.
+ - qcom,qusb-phy-reg-offset: For qusb2phy-v2, offsets in order: PORT_TUNE1,
+   PLL_COMMON_STATUS_ONE, PWR_CTRL1, INTR_CTRL, PLL_CORE_INPUT_OVERRIDE, TEST1,
+   BIAS_CTRL_2, DEBUG_CTRL1 through DEBUG_CTRL4, STAT5. The SDM670/710 legacy
+   layout also includes SQ_CTRL1 and SQ_CTRL2 immediately after BIAS_CTRL_2.
 
 Optional properties:
  - reg-names: Additional registers corresponding with the following:
@@ -211,7 +214,10 @@ Optional properties:
    "default" and "sleep".
  - qcom,tune2-efuse-correction: The value to be adjusted from fused value for
    improved rise/fall times.
- - qcom,host-chirp-erratum: Indicates host chirp fix is required.
+ - qcom,host-chirp-erratum: For SDM670/710, select host tuning according to
+   bits 29:28 of the "minor_rev" nvmem cell. Revision zero (the default when
+   the cell is absent) can retry host enumeration with high-speed chirp disabled.
+ - refgen-supply: External PHY reference generator regulator, if present.
  - qcom,override-bias-ctrl2: Indicates override is done from driver for
    BIAS_CTRL2 register.
  - nvmem-cells: specifies the handle to represent the SoC revision.
