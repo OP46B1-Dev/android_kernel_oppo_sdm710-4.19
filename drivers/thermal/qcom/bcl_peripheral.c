@@ -587,7 +587,7 @@ static void bcl_fetch_trip(struct platform_device *pdev, const char *int_name,
 	}
 
 	irq_num = platform_get_irq_byname(pdev, int_name);
-	if (irq_num) {
+	if (irq_num > 0) {
 		mutex_lock(&data->state_trans_lock);
 		ret = devm_request_threaded_irq(&pdev->dev,
 				irq_num, NULL, handle,
@@ -626,8 +626,8 @@ static void bcl_probe_soc(struct platform_device *pdev)
 	soc_data->tz_dev = thermal_zone_of_sensor_register(&pdev->dev,
 				BCL_SOC_MONITOR, soc_data, &soc_data->ops);
 	if (IS_ERR(soc_data->tz_dev)) {
-		pr_err("vbat register failed. err:%ld\n",
-				PTR_ERR(soc_data->tz_dev));
+		power_supply_unreg_notifier(&bcl_perph->psy_nb);
+		cancel_work_sync(&bcl_perph->soc_eval_work);
 		return;
 	}
 	thermal_zone_device_update(soc_data->tz_dev, THERMAL_DEVICE_UP);
@@ -711,7 +711,7 @@ static int bcl_remove(struct platform_device *pdev)
 	int i = 0;
 
 	for (; i < BCL_TYPE_MAX; i++) {
-		if (!bcl_perph->param[i].tz_dev)
+		if (IS_ERR_OR_NULL(bcl_perph->param[i].tz_dev))
 			continue;
 		if (i == BCL_SOC_MONITOR) {
 			power_supply_unreg_notifier(&bcl_perph->psy_nb);
@@ -739,7 +739,10 @@ static int bcl_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	bcl_get_devicetree_data(pdev);
+	ret = bcl_get_devicetree_data(pdev);
+	if (ret)
+		return ret;
+
 	bcl_probe_ibat(pdev);
 	bcl_probe_vbat(pdev);
 	bcl_probe_soc(pdev);
