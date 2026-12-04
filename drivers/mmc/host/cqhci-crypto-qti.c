@@ -143,7 +143,8 @@ static int cqhci_crypto_qti_keyslot_program(struct keyslot_manager *ksm,
 	}
 
 	err = crypto_qti_keyslot_program(host->crypto_vops->priv, key,
-					 slot, data_unit_mask, crypto_alg_id);
+					 slot + crypto_qti_first_keyslot(),
+					 data_unit_mask, crypto_alg_id);
 	if (err)
 		pr_err("%s: failed with error %d\n", __func__, err);
 
@@ -183,7 +184,8 @@ static int cqhci_crypto_qti_keyslot_evict(struct keyslot_manager *ksm,
 		return -EINVAL;
 	}
 
-	err = crypto_qti_keyslot_evict(host->crypto_vops->priv, slot);
+	err = crypto_qti_keyslot_evict(host->crypto_vops->priv,
+				       slot + crypto_qti_first_keyslot());
 	if (err)
 		pr_err("%s: failed with error %d\n", __func__, err);
 
@@ -234,6 +236,7 @@ int cqhci_host_init_crypto_qti_spec(struct cqhci_host *host,
 	int err = 0;
 	unsigned int crypto_modes_supported[BLK_ENCRYPTION_MODE_MAX];
 	enum blk_crypto_mode_num blk_mode_num;
+	unsigned int slots;
 
 	/* Default to disabling crypto */
 	host->caps &= ~CQHCI_CAP_CRYPTO_SUPPORT;
@@ -283,10 +286,15 @@ int cqhci_host_init_crypto_qti_spec(struct cqhci_host *host,
 				host->crypto_cap_array[cap_idx].sdus_mask * 512;
 	}
 
-	host->ksm = keyslot_manager_create(host->mmc->parent,
-					   cqhci_num_keyslots(host), ksm_ops,
+	slots = crypto_qti_num_keyslots(cqhci_num_keyslots(host));
+	if (!slots) {
+		err = -ENODEV;
+		goto out;
+	}
+	host->ksm = keyslot_manager_create(host->mmc->parent, slots, ksm_ops,
 					   BLK_CRYPTO_FEATURE_STANDARD_KEYS |
-					   BLK_CRYPTO_FEATURE_WRAPPED_KEYS,
+					   (crypto_qti_legacy_tz ? 0 :
+					    BLK_CRYPTO_FEATURE_WRAPPED_KEYS),
 					   crypto_modes_supported, host);
 
 	if (!host->ksm) {
@@ -425,7 +433,8 @@ int cqhci_crypto_qti_prep_desc(struct cqhci_host *host, struct mmc_request *mrq,
 		else
 			*ice_ctx = DATA_UNIT_NUM(bc->bc_dun[0]);
 
-		*ice_ctx = *ice_ctx | CRYPTO_CONFIG_INDEX(bc->bc_keyslot) |
+		*ice_ctx |= CRYPTO_CONFIG_INDEX(bc->bc_keyslot +
+						crypto_qti_first_keyslot()) |
 			    CRYPTO_ENABLE(true);
 	}
 	return 0;

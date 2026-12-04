@@ -449,6 +449,9 @@ int crypto_qti_derive_raw_secret(const u8 *wrapped_key,
 {
 	int err = 0;
 
+	if (crypto_qti_legacy_tz)
+		return -EOPNOTSUPP;
+
 	if (wrapped_key_size <= RAW_SECRET_SIZE) {
 		pr_err("%s: Invalid wrapped_key_size: %u\n",
 				__func__, wrapped_key_size);
