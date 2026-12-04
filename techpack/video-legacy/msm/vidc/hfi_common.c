@@ -1318,7 +1318,7 @@ static int __set_clocks(struct venus_hfi_device *device, u32 freq, u32 sid)
 		return 0;
 
 	venus_hfi_for_each_clock(device, cl) {
-		if (cl->has_scaling) {/* has_scaling */
+		if (cl->has_scaling && !cl->disable_memcore_only) {
 			rc = __set_clk_rate(device, cl, freq, sid);
 			if (rc)
 				return rc;
@@ -3646,6 +3646,8 @@ void __disable_unprepare_clks(struct venus_hfi_device *device)
 	}
 
 	venus_hfi_for_each_clock_reverse(device, cl) {
+		if (cl->disable_memcore_only)
+			continue;
 		d_vpr_h("Clock: %s disable and unprepare\n",
 				cl->name);
 		rc = clk_set_flags(cl->clk, CLKFLAG_NORETAIN_PERIPH);
@@ -3707,8 +3709,8 @@ failed_to_reset:
 static inline int __prepare_enable_clks(struct venus_hfi_device *device,
 	u32 sid)
 {
-	struct clock_info *cl = NULL, *cl_fail = NULL;
-	int rc = 0, c = 0;
+	struct clock_info *cl;
+	int rc = 0;
 
 	if (!device) {
 		s_vpr_e(sid, "%s: invalid params\n", __func__);
@@ -3716,6 +3718,12 @@ static inline int __prepare_enable_clks(struct venus_hfi_device *device,
 	}
 
 	venus_hfi_for_each_clock(device, cl) {
+		if (cl->disable_memcore_only) {
+			rc = clk_set_flags(cl->clk, CLKFLAG_NORETAIN_MEM);
+			if (rc)
+				goto fail_clk_enable;
+			continue;
+		}
 		/*
 		 * For the clocks we control, set the rate prior to preparing
 		 * them.  Since we don't really have a load at this point, scale
@@ -3743,7 +3751,6 @@ static inline int __prepare_enable_clks(struct venus_hfi_device *device,
 		rc = clk_prepare_enable(cl->clk);
 		if (rc) {
 			s_vpr_e(sid, "Failed to enable clocks\n");
-			cl_fail = cl;
 			goto fail_clk_enable;
 		}
 
@@ -3751,7 +3758,6 @@ static inline int __prepare_enable_clks(struct venus_hfi_device *device,
 			s_vpr_e(sid, "%s: clock %s not enabled\n",
 				__func__, cl->name);
 
-		c++;
 		s_vpr_h(sid, "Clock: %s prepared and enabled\n", cl->name);
 	}
 
@@ -3759,10 +3765,10 @@ static inline int __prepare_enable_clks(struct venus_hfi_device *device,
 	return rc;
 
 fail_clk_enable:
-	venus_hfi_for_each_clock_reverse_continue(device, cl, c) {
-		s_vpr_e(sid, "Clock: %s disable and unprepare\n",
-			cl->name);
-		clk_disable_unprepare(cl->clk);
+	while (cl != device->res->clock_set.clock_tbl) {
+		cl--;
+		if (!cl->disable_memcore_only)
+			clk_disable_unprepare(cl->clk);
 	}
 
 	return rc;

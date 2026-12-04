@@ -70,6 +70,7 @@ struct clock_info {
 	u32 count;
 	bool has_scaling;
 	bool has_mem_retention;
+	bool disable_memcore_only;
 };
 
 struct clock_set {
@@ -200,6 +201,7 @@ struct msm_vidc_platform_resources {
 	struct msm_vidc_csc_coeff *csc_coeff_data;
 	struct msm_vidc_mem_cdsp mem_cdsp;
 	uint32_t vpu_ver;
+	bool legacy_enc_persist;
 	uint32_t fw_cycles;
 	uint32_t fw_vpp_cycles;
 	uint32_t avsync_window_size;

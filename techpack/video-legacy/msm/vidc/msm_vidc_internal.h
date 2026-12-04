@@ -297,6 +297,8 @@ struct msm_vidc_platform_data {
 	uint32_t codecs_count;
 	struct msm_vidc_codec_capability *codec_caps;
 	uint32_t codec_caps_count;
+	struct msm_vidc_codec_capability *sku_caps;
+	u32 sku_caps_count;
 	struct msm_vidc_csc_coeff csc_data;
 	struct msm_vidc_efuse_data *efuse_data;
 	unsigned int efuse_data_length;
