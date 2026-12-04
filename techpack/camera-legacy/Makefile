@@ -1,5 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
+ifeq ($(CONFIG_ARCH_SDM670), y)
+include $(srctree)/techpack/camera-legacy/config/konacamera.conf
+LINUXINCLUDE += -include $(srctree)/techpack/camera-legacy/config/konacameraconf.h
+CONFIG_SPECTRA_CAMERA_LEGACY := y
+endif
+
 ifdef CONFIG_SPECTRA_CAMERA_LEGACY
 # Use USERINCLUDE when you must reference the UAPI directories only.
 USERINCLUDE     += \
