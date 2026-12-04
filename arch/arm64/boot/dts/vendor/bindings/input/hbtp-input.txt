@@ -11,6 +11,7 @@ Required properties:
 
 Optional properties:
 
+ - panel                : Phandle to the DRM panel supplying blank events.
  - vcc_ana-supply	: Analog power supply needed to power device
  - qcom,afe-load	: AFE/Analog supply load in uA
  - qcom,afe-vtg-min	: AFE/Analog minimum voltage in uV

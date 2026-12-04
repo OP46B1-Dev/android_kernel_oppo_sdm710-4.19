@@ -21,6 +21,7 @@
 #include <linux/of_gpio.h>
 #include <linux/delay.h>
 #include <linux/completion.h>
+#include <drm/drm_panel.h>
 
 #if defined(CONFIG_FB)
 #include <linux/notifier.h>
@@ -48,6 +49,8 @@ struct hbtp_data {
 	struct mutex sensormutex;
 	struct hbtp_sensor_data *sensor_data;
 	bool touch_status[HBTP_MAX_FINGER];
+	struct drm_panel *panel;
+	struct notifier_block panel_notif;
 #if defined(CONFIG_FB)
 	struct notifier_block fb_notif;
 #endif
@@ -111,6 +114,9 @@ static int fb_notifier_callback(struct notifier_block *self,
 	struct fb_event *evdata = data;
 	struct hbtp_data *hbtp_data =
 	container_of(self, struct hbtp_data, fb_notif);
+
+	if (hbtp_data->panel)
+		return NOTIFY_DONE;
 
 	if (evdata && evdata->data && hbtp_data &&
 		(event == FB_EARLY_EVENT_BLANK ||
@@ -1156,6 +1162,7 @@ error:
 	return rc;
 }
 
+#if defined(CONFIG_FB) || IS_REACHABLE(CONFIG_DRM_PANEL)
 static int hbtp_fb_suspend(struct hbtp_data *ts)
 {
 	int rc;
@@ -1301,12 +1308,55 @@ static int hbtp_fb_resume(struct hbtp_data *ts)
 	return 0;
 }
 
+#endif
+
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+static int hbtp_panel_event(struct notifier_block *nb, unsigned long event,
+			    void *data)
+{
+	struct drm_panel_notifier *ev = data;
+	struct hbtp_data *ts = container_of(nb, struct hbtp_data, panel_notif);
+	int blank;
+
+	if (!ev || !ev->data || (event != DRM_PANEL_EARLY_EVENT_BLANK &&
+				 event != DRM_PANEL_EVENT_BLANK))
+		return NOTIFY_DONE;
+	blank = *(int *)ev->data;
+
+	if (blank != DRM_PANEL_BLANK_UNBLANK &&
+	    blank != DRM_PANEL_BLANK_POWERDOWN)
+		return NOTIFY_DONE;
+
+	if (event == DRM_PANEL_EARLY_EVENT_BLANK) {
+		ts->lcd_on = blank == DRM_PANEL_BLANK_UNBLANK;
+		if (ts->lcd_on)
+			hbtp_fb_early_resume(ts);
+	} else if (event == DRM_PANEL_EVENT_BLANK) {
+		if (blank == DRM_PANEL_BLANK_UNBLANK)
+			hbtp_fb_resume(ts);
+		else
+			hbtp_fb_suspend(ts);
+	}
+	return NOTIFY_OK;
+}
+#endif
+
 static int hbtp_pdev_probe(struct platform_device *pdev)
 {
 	int error;
-	struct regulator *vcc_ana, *vcc_dig;
+	struct regulator *vcc_ana = NULL, *vcc_dig = NULL;
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+	struct device_node *np;
+	struct drm_panel *panel = NULL;
 
-	hbtp->pdev = pdev;
+	np = of_parse_phandle(pdev->dev.of_node, "panel", 0);
+	if (np) {
+		panel = of_drm_find_panel(np);
+		of_node_put(np);
+		if (IS_ERR(panel))
+			return PTR_ERR(panel);
+	}
+#endif
 
 	if (pdev->dev.of_node) {
 		error = hbtp_parse_dt(&pdev->dev);
@@ -1316,16 +1366,8 @@ static int hbtp_pdev_probe(struct platform_device *pdev)
 		}
 	}
 
-	platform_set_drvdata(pdev, hbtp);
-
-	error = hbtp_pinctrl_init(hbtp);
-	if (error) {
-		pr_info("%s: pinctrl isn't available, rc=%d\n", __func__,
-			error);
-	}
-
 	if (hbtp->manage_afe_power_ana) {
-		vcc_ana = regulator_get(&pdev->dev, "vcc_ana");
+		vcc_ana = devm_regulator_get(&pdev->dev, "vcc_ana");
 		if (IS_ERR(vcc_ana)) {
 			error = PTR_ERR(vcc_ana);
 			pr_err("%s: regulator get failed vcc_ana rc=%d\n",
@@ -1339,15 +1381,13 @@ static int hbtp_pdev_probe(struct platform_device *pdev)
 			if (error) {
 				pr_err("%s: regulator set vtg failed vcc_ana rc=%d\n",
 					__func__, error);
-				regulator_put(vcc_ana);
 				return error;
 			}
 		}
-		hbtp->vcc_ana = vcc_ana;
 	}
 
 	if (hbtp->manage_power_dig) {
-		vcc_dig = regulator_get(&pdev->dev, "vcc_dig");
+		vcc_dig = devm_regulator_get(&pdev->dev, "vcc_dig");
 		if (IS_ERR(vcc_dig)) {
 			error = PTR_ERR(vcc_dig);
 			pr_err("%s: regulator get failed vcc_dig rc=%d\n",
@@ -1361,28 +1401,54 @@ static int hbtp_pdev_probe(struct platform_device *pdev)
 			if (error) {
 				pr_err("%s: regulator set vtg failed vcc_dig rc=%d\n",
 					__func__, error);
-				regulator_put(vcc_dig);
 				return error;
 			}
 		}
-		hbtp->vcc_dig = vcc_dig;
 	}
 
+	hbtp->pdev = pdev;
+	hbtp->vcc_ana = vcc_ana;
+	hbtp->vcc_dig = vcc_dig;
+	platform_set_drvdata(pdev, hbtp);
+
+	error = hbtp_pinctrl_init(hbtp);
+	if (error) {
+		pr_info("%s: pinctrl isn't available, rc=%d\n", __func__,
+			error);
+	}
+
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+	if (panel) {
+		hbtp->panel_notif.notifier_call = hbtp_panel_event;
+		error = drm_panel_notifier_register(panel, &hbtp->panel_notif);
+		if (error) {
+			hbtp->vcc_ana = NULL;
+			hbtp->vcc_dig = NULL;
+			hbtp->manage_pin_ctrl = false;
+			hbtp->pdev = NULL;
+			return error;
+		}
+		hbtp->panel = panel;
+	}
+#endif
 	return 0;
 }
 
 static int hbtp_pdev_remove(struct platform_device *pdev)
 {
-	if (hbtp->vcc_ana || hbtp->vcc_dig) {
-		hbtp_pdev_power_on(hbtp, false);
-		if (hbtp->vcc_ana)
-			regulator_put(hbtp->vcc_ana);
-		if (hbtp->vcc_dig)
-			regulator_put(hbtp->vcc_dig);
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+	if (hbtp->panel) {
+		drm_panel_notifier_unregister(hbtp->panel, &hbtp->panel_notif);
+		hbtp->panel = NULL;
 	}
+#endif
+	if (hbtp->vcc_ana || hbtp->vcc_dig)
+		hbtp_pdev_power_on(hbtp, false);
+	hbtp->vcc_ana = NULL;
+	hbtp->vcc_dig = NULL;
 
-	if (hbtp->ts_pinctrl)
-		devm_pinctrl_put(hbtp->ts_pinctrl);
+	hbtp->manage_pin_ctrl = false;
+	hbtp->pdev = NULL;
 
 	return 0;
 }
@@ -1591,14 +1657,13 @@ static void __exit hbtp_exit(void)
 	sysfs_remove_file(hbtp->sysfs_kobject, &hbtp_display_attribute.attr);
 	kobject_put(hbtp->sysfs_kobject);
 
-	if (hbtp->input_dev)
-		input_unregister_device(hbtp->input_dev);
-
 #if defined(CONFIG_FB)
 	fb_unregister_client(&hbtp->fb_notif);
 #endif
 
 	platform_driver_unregister(&hbtp_pdev_driver);
+	if (hbtp->input_dev)
+		input_unregister_device(hbtp->input_dev);
 
 	cdev_del(&hbtp->cdev);
 	device_unregister(hbtp->dev);
