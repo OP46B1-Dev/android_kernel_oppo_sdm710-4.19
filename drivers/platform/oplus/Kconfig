@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MACH_OPLUS
+	bool "OPLUS device"
+	depends on ARCH_QCOM
+
+config MACH_OPLUS_SDM710
+	bool "OPLUS SDM710 platform"
+	depends on ARCH_SDM670
+	select MACH_OPLUS
+
+menu "OPLUS board selection"
+	depends on ARCH_SDM670
+
+config MACH_OPLUS_OP46B1
+	bool "OPPO Reno (OP46B1)"
+	select MACH_OPLUS_SDM710
+	help
+	  Select the OPPO Reno board for project 18097.
+
+endmenu
