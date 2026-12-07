@@ -4,7 +4,7 @@
  */
 #include "sdm670-wcd.dtsi"
 #include "sdm670-wsa881x.dtsi"
-#include "sdm670-lpi.dtsi"
+#include "sdm670-internal-codec.dtsi"
 #include <dt-bindings/clock/qcom,audio-ext-clk.h>
 
 &tavil_snd {
@@ -157,36 +157,6 @@
 		pinctrl-names = "aud_active", "aud_sleep";
 		pinctrl-0 = <&wcd_usbc_analog_en1_active>;
 		pinctrl-1 = <&wcd_usbc_analog_en1_idle>;
-	};
-
-	cdc_pdm_gpios: cdc_pdm_pinctrl {
-		compatible = "qcom,msm-cdc-pinctrl";
-		pinctrl-names = "aud_active", "aud_sleep";
-		pinctrl-0 = <&cdc_pdm_clk_active &cdc_pdm_sync_active
-			     &cdc_pdm_rx0_active &cdc_pdm_rx1_2_active
-			     &cdc_pdm_2_gpios_active>;
-		pinctrl-1 = <&cdc_pdm_clk_sleep &cdc_pdm_sync_sleep
-			     &cdc_pdm_rx0_sleep &cdc_pdm_rx1_2_sleep
-			     &cdc_pdm_2_gpios_sleep>;
-		qcom,lpi-gpios;
-	};
-
-	cdc_comp_gpios: cdc_comp_pinctrl {
-		compatible = "qcom,msm-cdc-pinctrl";
-		pinctrl-names = "aud_active", "aud_sleep";
-		pinctrl-0 = <&cdc_rx0_comp_active &cdc_rx1_comp_active>;
-		pinctrl-1 = <&cdc_rx0_comp_sleep &cdc_rx1_comp_sleep>;
-		qcom,lpi-gpios;
-	};
-
-	cdc_dmic_gpios: cdc_dmic_pinctrl {
-		compatible = "qcom,msm-cdc-pinctrl";
-		pinctrl-names = "aud_active", "aud_sleep";
-		pinctrl-0 = <&cdc_dmic12_gpios_active
-			     &cdc_dmic34_gpios_active>;
-		pinctrl-1 = <&cdc_dmic12_gpios_sleep
-			     &cdc_dmic34_gpios_sleep>;
-		qcom,lpi-gpios;
 	};
 
 	cdc_sdw_gpios: sdw_clk_data_pinctrl {
@@ -452,83 +422,6 @@
 			qcom,chip-select = <0>;
 			qcom,max-frequency = <24000000>;
 			qcom,mem-base-addr = <0x100000>;
-		};
-	};
-};
-
-&pm660l_3 {
-	pmic_analog_codec: analog-codec@f000 {
-		status = "okay";
-		compatible = "qcom,pmic-analog-codec";
-		reg = <0xf000 0x200>;
-		#address-cells = <2>;
-		#size-cells = <0>;
-		interrupt-parent = <&spmi_bus>;
-		interrupts = <0x3 0xf0 0x0 IRQ_TYPE_NONE>,
-			     <0x3 0xf0 0x1 IRQ_TYPE_NONE>,
-			     <0x3 0xf0 0x2 IRQ_TYPE_NONE>,
-			     <0x3 0xf0 0x3 IRQ_TYPE_NONE>,
-			     <0x3 0xf0 0x4 IRQ_TYPE_NONE>,
-			     <0x3 0xf0 0x5 IRQ_TYPE_NONE>,
-			     <0x3 0xf0 0x6 IRQ_TYPE_NONE>,
-			     <0x3 0xf0 0x7 IRQ_TYPE_NONE>,
-			     <0x3 0xf1 0x0 IRQ_TYPE_NONE>,
-			     <0x3 0xf1 0x1 IRQ_TYPE_NONE>,
-			     <0x3 0xf1 0x2 IRQ_TYPE_NONE>,
-			     <0x3 0xf1 0x3 IRQ_TYPE_NONE>,
-			     <0x3 0xf1 0x4 IRQ_TYPE_NONE>,
-			     <0x3 0xf1 0x5 IRQ_TYPE_NONE>;
-		interrupt-names = "spk_cnp_int",
-				   "spk_clip_int",
-				   "spk_ocp_int",
-				   "ins_rem_det1",
-				   "but_rel_det",
-				   "but_press_det",
-				   "ins_rem_det",
-				   "mbhc_int",
-				   "ear_ocp_int",
-				   "hphr_ocp_int",
-				   "hphl_ocp_det",
-				   "ear_cnp_int",
-				   "hphr_cnp_int",
-				   "hphl_cnp_int";
-
-		cdc-vdda-cp-supply = <&pm660_s4>;
-		qcom,cdc-vdda-cp-voltage = <1900000 2050000>;
-		qcom,cdc-vdda-cp-current = <50000>;
-
-		cdc-vdd-pa-supply = <&pm660_s4>;
-		qcom,cdc-vdd-pa-voltage = <2040000 2040000>;
-		qcom,cdc-vdd-pa-current = <260000>;
-
-		cdc-vdd-mic-bias-supply = <&pm660l_l7>;
-		qcom,cdc-vdd-mic-bias-voltage = <3088000 3088000>;
-		qcom,cdc-vdd-mic-bias-current = <5000>;
-
-		cdc-vdda18-l10-supply = <&pm660_l10>;
-		qcom,cdc-vdda18-l10-voltage = <1800000 1800000>;
-		qcom,cdc-vdda18-l10-current = <30000>;
-
-		cdc-vdd-l1-supply = <&pm660l_l1>;
-		qcom,cdc-vdd-l1-voltage = <880000 880000>;
-		qcom,cdc-vdd-l1-current = <30000>;
-
-		qcom,cdc-mclk-clk-rate = <9600000>;
-
-		qcom,cdc-static-supplies = "cdc-vdda-cp",
-					   "cdc-vdd-pa";
-
-		qcom,cdc-on-demand-supplies = "cdc-vdd-mic-bias",
-					      "cdc-vdda18-l10",
-					      "cdc-vdd-l1";
-
-		/*
-		 * Not marking address @ as driver searches this child
-		 * with name msm-dig-codec
-		 */
-		msm_digital_codec: msm-dig-codec {
-			compatible = "qcom,msm-digital-codec";
-			reg = <0x62ec0000 0x0>;
 		};
 	};
 };

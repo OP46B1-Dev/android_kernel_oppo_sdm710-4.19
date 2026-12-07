@@ -1,4 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0
+ifeq ($(CONFIG_MACH_OPLUS_OP46B1),y)
+ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
+dtb-y += sdm710-OP46B1.dtb
+dtbo-y += sdm710-pm660a-mtp-OP46B1-overlay.dtbo
+sdm710-pm660a-mtp-OP46B1-overlay.dtbo-base := sdm710-OP46B1.dtb
+else
+dtb-y += sdm710-pm660a-mtp-OP46B1.dtb
+endif
+else
 dtb-$(CONFIG_ARCH_QCOM)	+= apq8016-sbc.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= apq8096-db820c.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= ipq8074-hk01.dtb
@@ -155,6 +164,7 @@ dtb-$(CONFIG_ARCH_SDM670) += \
 	sdm710-usbc-pm660a-mtp.dtb
 
 endif
+endif # CONFIG_MACH_OPLUS_OP46B1
 
 always		:= $(dtb-y)
 subdir-y	:= $(dts-dirs)
