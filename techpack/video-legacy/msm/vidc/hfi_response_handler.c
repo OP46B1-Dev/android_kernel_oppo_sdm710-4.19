@@ -110,6 +110,8 @@ static int hfi_process_sess_evt_seq_changed(u32 device_id,
 	struct hfi_bit_depth *pixel_depth;
 	struct hfi_pic_struct *pic_struct;
 	struct hfi_dpb_counts *dpb_counts;
+	struct hfi_buffer_requirements *buf_req;
+	u32 buf_req_min_cnt = 0;
 	u32 rem_size,entropy_mode = 0;
 	u8 *data_ptr;
 	int prop_id;
@@ -262,10 +264,27 @@ static int hfi_process_sess_evt_seq_changed(u32 device_id,
 					hfi_buffer_requirements)))
 					return -E2BIG;
 				data_ptr = data_ptr + sizeof(u32);
+				buf_req = (struct hfi_buffer_requirements *)
+						data_ptr;
+				/* The firmware leaves buffer_type unset here */
+				buf_req_min_cnt = max(buf_req_min_cnt,
+					buf_req->buffer_count_min);
+				s_vpr_h(sid, "Capture min count: %d\n",
+					buf_req->buffer_count_min);
 				data_ptr +=
 					sizeof(struct hfi_buffer_requirements);
 				rem_size -=
 					sizeof(struct hfi_buffer_requirements);
+				break;
+			case HFI_PROPERTY_PARAM_UNCOMPRESSED_FORMAT_SELECT:
+				if (!validate_pkt_size(rem_size, sizeof(struct
+					hfi_uncompressed_format_select)))
+					return -E2BIG;
+				data_ptr = data_ptr + sizeof(u32);
+				data_ptr +=
+					sizeof(struct hfi_uncompressed_format_select);
+				rem_size -=
+					sizeof(struct hfi_uncompressed_format_select);
 				break;
 			case HFI_INDEX_EXTRADATA_INPUT_CROP:
 				if (!validate_pkt_size(rem_size, sizeof(struct
@@ -305,6 +324,33 @@ static int hfi_process_sess_evt_seq_changed(u32 device_id,
 					sizeof(struct hfi_dpb_counts);
 				rem_size -= sizeof(struct hfi_dpb_counts);
 				break;
+			case HFI_PROPERTY_PARAM_VDEC_DPB_COUNTS_AR50:
+				if (!validate_pkt_size(rem_size, (sizeof(struct
+					hfi_dpb_counts) - sizeof(u32))))
+					return -E2BIG;
+				data_ptr = data_ptr + sizeof(u32);
+				dpb_counts = (struct hfi_dpb_counts *) data_ptr;
+				event_notify.max_dpb_count =
+					dpb_counts->max_dpb_count;
+				event_notify.max_ref_frames =
+					dpb_counts->max_ref_frames;
+				event_notify.max_dec_buffering =
+					dpb_counts->max_dec_buffering;
+				event_notify.max_reorder_frames =
+					dpb_counts->max_reorder_frames;
+				event_notify.fw_min_cnt =
+					dpb_counts->max_dpb_count + 3;
+				s_vpr_h(sid,
+					"FW DPB counts: dpb %d ref %d buff %d reorder %d fw_min_cnt %d\n",
+					dpb_counts->max_dpb_count,
+					dpb_counts->max_ref_frames,
+					dpb_counts->max_dec_buffering,
+					dpb_counts->max_reorder_frames,
+					event_notify.fw_min_cnt);
+				data_ptr +=
+					sizeof(struct hfi_dpb_counts);
+				rem_size -= sizeof(struct hfi_dpb_counts);
+				break;
 			default:
 				s_vpr_e(sid, "%s: cmd: %#x not supported\n",
 					__func__, prop_id);
@@ -313,6 +359,13 @@ static int hfi_process_sess_evt_seq_changed(u32 device_id,
 			num_properties_changed--;
 		} while (num_properties_changed > 0);
 	}
+
+	/*
+	 * Older AR50 firmware reports the output count it needs only in
+	 * the buffer requirements, never go below that.
+	 */
+	event_notify.fw_min_cnt = max(event_notify.fw_min_cnt,
+			buf_req_min_cnt);
 
 	info->response_type = HAL_SESSION_EVENT_CHANGE;
 	info->response.event = event_notify;
@@ -1105,6 +1158,29 @@ static int hfi_process_session_abort_done(u32 device_id,
 	return 0;
 }
 
+static int hfi_process_sys_ping_ack(u32 device_id,
+		void *_pkt,
+		struct msm_vidc_cb_info *info)
+{
+	struct hfi_msg_sys_ping_ack_pkt *pkt = _pkt;
+	struct msm_vidc_cb_cmd_done cmd_done = {0};
+	if (!pkt || pkt->size !=
+		sizeof(struct hfi_msg_sys_ping_ack_pkt)) {
+		d_vpr_e("%s: bad packet/packet size: %d\n",
+				__func__, pkt ? pkt->size : 0);
+		return -E2BIG;
+	}
+	s_vpr_h(pkt->sid, "RECEIVED: SYS PING ACK\n");
+	cmd_done.device_id = device_id;
+	cmd_done.inst_id = (void *)(uintptr_t)pkt->sid;
+	cmd_done.size = 0;
+
+	info->response_type = HAL_SYS_PING_ACK;
+	info->response.cmd = cmd_done;
+
+	return 0;
+}
+
 static void hfi_process_sys_get_prop_image_version(
 		struct hfi_msg_sys_property_info_packet *pkt)
 {
@@ -1261,6 +1337,9 @@ int hfi_process_msg_packet(u32 device_id, struct vidc_hal_msg_pkt_hdr *msg_hdr,
 		break;
 	case HFI_MSG_SESSION_SYNC_DONE:
 		pkt_func = (pkt_func_def)hfi_process_ignore;
+		break;
+	case HFI_MSG_SYS_PING_ACK:
+		pkt_func = (pkt_func_def)hfi_process_sys_ping_ack;
 		break;
 	default:
 		d_vpr_l("Unable to parse message: %#x\n", msg_hdr->packet);

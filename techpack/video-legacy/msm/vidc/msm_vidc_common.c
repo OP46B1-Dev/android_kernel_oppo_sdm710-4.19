@@ -33,6 +33,7 @@ static void msm_vidc_print_running_insts(struct msm_vidc_core *core);
 #define V4L2_H264_LEVEL_UNKNOWN V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN
 #define V4L2_HEVC_LEVEL_UNKNOWN V4L2_MPEG_VIDEO_HEVC_LEVEL_UNKNOWN
 #define V4L2_VP9_LEVEL_61 V4L2_MPEG_VIDC_VIDEO_VP9_LEVEL_61
+#define PRIORITY_OFFSET 10
 
 int msm_comm_g_ctrl_for_id(struct msm_vidc_inst *inst, int id)
 {
@@ -1356,8 +1357,20 @@ static int wait_for_sess_signal_receipt(struct msm_vidc_inst *inst,
 		msecs_to_jiffies(
 			inst->core->resources.msm_vidc_hw_rsp_timeout));
 	if (!rc) {
-		s_vpr_e(inst->sid, "Wait interrupted or timed out: %d\n",
+		s_vpr_e(inst->sid, "Wait interrupted or timed out(sending ping cmd): %d\n",
 				SESSION_MSG_INDEX(cmd));
+		rc = call_hfi_op(hdev, core_ping, hdev->hfi_device_data, inst->sid);
+		rc = wait_for_completion_timeout(
+				&inst->core->completions[SYS_MSG_INDEX(HAL_SYS_PING_ACK)],
+				msecs_to_jiffies(
+				inst->core->resources.msm_vidc_hw_rsp_timeout));
+		if (rc) {
+			if (try_wait_for_completion(&inst->completions[SESSION_MSG_INDEX(cmd)])) {
+				s_vpr_e(inst->sid, "Received %d response. Continue session\n",
+								SESSION_MSG_INDEX(cmd));
+				return 0;
+			}
+		}
 		msm_comm_kill_session(inst);
 		rc = -EIO;
 	} else {
@@ -1489,6 +1502,9 @@ static void msm_vidc_comm_update_ctrl_limits(struct msm_vidc_inst *inst)
 	msm_vidc_comm_update_ctrl(inst,
 			V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
 			&inst->capability.cap[CAP_HEVC_LEVEL]);
+	msm_vidc_comm_update_ctrl(inst,
+			V4L2_CID_MPEG_VIDC_VIDEO_VP9_LEVEL,
+			&inst->capability.cap[CAP_VP9_LEVEL]);
 	/* Default value of level is unknown, but since we are not using unknown value
 	   while updating level controls, we need to reinitialize inst->level to HFI
 	   unknown value */
@@ -1729,7 +1745,8 @@ static void handle_event_change(enum hal_command_response cmd, void *data)
 						__func__);
 			}
 			/* Update driver buffer count */
-			fmt->count_min = event_notify->fw_min_cnt;
+			if (event_notify->fw_min_cnt)
+				fmt->count_min = event_notify->fw_min_cnt;
 			msm_dcvs_reset(inst);
 			s_vpr_h(inst->sid,
 				"seq: No parameter change continue session\n");
@@ -1764,6 +1781,9 @@ static void handle_event_change(enum hal_command_response cmd, void *data)
 			s_vpr_e(inst->sid,
 				"%s: data_addr %x, extradata_addr %x not found\n",
 				__func__, planes[0], planes[1]);
+		} else if (mbuf->flags & MSM_VIDC_FLAG_HIDDEN) {
+			handle_hidden_buffer_release(inst, mbuf);
+			kref_put_mbuf(mbuf);
 		} else {
 			handle_release_buffer_reference(inst, mbuf);
 			kref_put_mbuf(mbuf);
@@ -1839,7 +1859,8 @@ static void handle_event_change(enum hal_command_response cmd, void *data)
 		msm_dcvs_try_enable(inst);
 		extra_buff_count = msm_vidc_get_extra_buff_count(inst,
 				HAL_BUFFER_OUTPUT);
-		fmt->count_min = event_notify->fw_min_cnt;
+		if (event_notify->fw_min_cnt)
+			fmt->count_min = event_notify->fw_min_cnt;
 		fmt->count_min_host = fmt->count_min + extra_buff_count;
 		s_vpr_h(inst->sid,
 			"seq: hal buffer[%d] count: min %d min_host %d\n",
@@ -1975,6 +1996,28 @@ static void handle_stop_done(enum hal_command_response cmd, void *data)
 
 	s_vpr_l(inst->sid, "handled: SESSION_STOP_DONE\n");
 	signal_session_msg_receipt(cmd, inst);
+	put_inst(inst);
+}
+
+static void handle_ping_done(enum hal_command_response cmd, void *data)
+{
+	struct msm_vidc_cb_cmd_done *response = data;
+	struct msm_vidc_inst *inst;
+
+	if (!response) {
+		d_vpr_e("Failed to get valid response for stop\n");
+		return;
+	}
+
+	inst = get_inst(get_vidc_core(response->device_id),
+			response->inst_id);
+	if (!inst) {
+		d_vpr_e("Got a response for an inactive session\n");
+		return;
+	}
+
+	s_vpr_l(inst->sid, "handled: SYS_PING_DONE\n");
+	complete(&inst->core->completions[SYS_MSG_INDEX(HAL_SYS_PING_ACK)]);
 	put_inst(inst);
 }
 
@@ -2663,6 +2706,25 @@ static void handle_fbd(enum hal_command_response cmd, void *data)
 	mbuf->flags &= ~MSM_VIDC_FLAG_QUEUED;
 	vb = &mbuf->vvb.vb2_buf;
 
+	/*
+	 * Venus 4xx decodes the hidden frame of a VP9 superframe into an
+	 * output buffer and returns it read-only with DROP_FRAME set,
+	 * tagged with the superframe's input. The codec2 HAL (written for
+	 * split-mode cores that never expose hidden frames) completes the
+	 * input on it, then loses both the shown frame and the buffer,
+	 * until decoding stalls. Keep such buffers in the driver and
+	 * requeue them once the firmware releases the reference.
+	 */
+	if (inst->session_type == MSM_VIDC_DECODER &&
+	    get_v4l2_codec(inst) == V4L2_PIX_FMT_VP9 &&
+	    fill_buf_done->buffer_type == HAL_BUFFER_OUTPUT &&
+	    (fill_buf_done->flags1 & HAL_BUFFERFLAG_DROP_FRAME) &&
+	    (fill_buf_done->flags1 & HAL_BUFFERFLAG_READONLY)) {
+		mbuf->flags |= MSM_VIDC_FLAG_HIDDEN;
+		kref_put_mbuf(mbuf);
+		goto exit;
+	}
+
 	if (fill_buf_done->buffer_type == HAL_BUFFER_OUTPUT2 &&
 		fill_buf_done->flags1 & HAL_BUFFERFLAG_READONLY) {
 		s_vpr_e(inst->sid, "%s: Read only buffer not allowed for OPB\n",
@@ -2788,6 +2850,9 @@ void handle_cmd_response(u32 cmd, void *data)
 	case HAL_SESSION_END_DONE:
 	case HAL_SESSION_ABORT_DONE:
 		handle_session_close(cmd, data);
+		break;
+	case HAL_SYS_PING_ACK:
+		handle_ping_done(cmd, data);
 		break;
 	case HAL_SESSION_EVENT_CHANGE:
 		handle_event_change(cmd, data);
@@ -3509,6 +3574,7 @@ static int msm_vidc_load_resources(int flipped_state,
 	struct msm_vidc_core *core;
 	int max_video_load = 0, max_image_load = 0;
 	int video_load = 0, image_load = 0;
+	int video_load_decoder = 0, video_load_encoder = 0, total_load_encoder = 0;
 	enum load_calc_quirks quirks = LOAD_ADMISSION_CONTROL;
 
 	if (!inst || !inst->core || !inst->core->device) {
@@ -3530,31 +3596,43 @@ static int msm_vidc_load_resources(int flipped_state,
 	image_load = msm_comm_get_device_load(core,
 					MSM_VIDC_ENCODER, MSM_VIDC_IMAGE,
 					quirks);
-	video_load = msm_comm_get_device_load(core,
+	video_load_decoder = msm_comm_get_device_load(core,
 					MSM_VIDC_DECODER, MSM_VIDC_VIDEO,
 					quirks);
-	video_load += msm_comm_get_device_load(core,
+	video_load_encoder = msm_comm_get_device_load(core,
 					MSM_VIDC_ENCODER, MSM_VIDC_VIDEO,
 					quirks);
+	total_load_encoder = video_load_encoder + image_load;
+	video_load = video_load_decoder + video_load_encoder;
 
 	max_video_load = inst->core->resources.max_load +
 				inst->capability.cap[CAP_MBS_PER_FRAME].max;
 	max_image_load = inst->core->resources.max_image_load;
 
+	if ((video_load_encoder > max_video_load) || (total_load_encoder > max_video_load + max_image_load)) {
+                s_vpr_e(inst->sid,
+                                "H/W is overloaded. needed: %d max: %d\n",
+                                video_load_encoder, max_video_load);
+		inst->supported = false;
+                return -ENOMEM;
+        }
+
 	if (video_load > max_video_load) {
 		s_vpr_e(inst->sid,
-			"H/W is overloaded. needed: %d max: %d\n",
+			"H/W is overloaded. needed: %d max: %d, hence adjusting core load\n",
 			video_load, max_video_load);
 		msm_vidc_print_running_insts(inst->core);
+		inst->adjust_core_load = true;
 		inst->supported = false;
 		return -ENOMEM;
 	}
 
 	if (video_load + image_load > max_video_load + max_image_load) {
 		s_vpr_e(inst->sid,
-			"H/W is overloaded. needed: [video + image][%d + %d], max: [video + image][%d + %d]\n",
+			"H/W is overloaded. needed: [video + image][%d + %d], max: [video + image][%d + %d], hence adjusting core load\n",
 			video_load, image_load, max_video_load, max_image_load);
 		msm_vidc_print_running_insts(inst->core);
+		inst->adjust_core_load = true;
 		inst->supported = false;
 		return -ENOMEM;
 	}
@@ -4480,7 +4558,10 @@ int msm_comm_num_queued_bufs(struct msm_vidc_inst *inst, u32 type)
 	list_for_each_entry(mbuf, &inst->registeredbufs.list, list) {
 		if (mbuf->vvb.vb2_buf.type != type)
 			continue;
-		if (!(mbuf->flags & MSM_VIDC_FLAG_QUEUED))
+		if (!(mbuf->flags & (MSM_VIDC_FLAG_QUEUED |
+				     MSM_VIDC_FLAG_DEFERRED |
+				     MSM_VIDC_FLAG_RBR_PENDING |
+				     MSM_VIDC_FLAG_HIDDEN)))
 			continue;
 		count++;
 	}
@@ -5818,6 +5899,7 @@ static int msm_vidc_check_mbpf_supported(struct msm_vidc_inst *inst)
 	mutex_unlock(&core->lock);
 
 	if (mbpf > core->resources.max_mbpf) {
+		s_vpr_e(inst->sid, "%s: Hardware overloaded, Required %u, Max %u \n", __func__, mbpf, core->resources.max_mbpf);
 		msm_vidc_print_running_insts(inst->core);
 		return -ENOMEM;
 	}
@@ -5938,45 +6020,110 @@ int msm_comm_check_memory_supported(struct msm_vidc_inst *vidc_inst)
 	return 0;
 }
 
+int msm_check_and_adjust_core_load(struct msm_vidc_inst *current_inst)
+{
+	int rc = 0;
+	struct hfi_device *hdev = NULL;
+	struct hfi_priority hfi_property;
+	struct msm_vidc_core *core = NULL;
+	struct msm_vidc_inst *inst = NULL;
+
+	if (!current_inst || !current_inst->core) {
+		d_vpr_e("%s: Invalid params %pK\n", __func__, current_inst);
+		return -EINVAL;
+	}
+
+	core = current_inst->core;
+	hdev = core->device;
+
+	if(current_inst->session_type == MSM_VIDC_ENCODER){
+		list_for_each_entry(inst, &core->instances, list) {
+			if ((inst->session_type  == MSM_VIDC_DECODER) && (is_realtime_session(inst))) {
+				inst->priority = HAL_PRIORITY_HIGH;
+				inst->adjusted_priority = inst->priority - PRIORITY_OFFSET;
+				hfi_property.prioritytohfi = inst->adjusted_priority;
+
+				rc = call_hfi_op(hdev, session_set_property, inst->session,
+						HFI_PROPERTY_CONFIG_PRIORITY, &hfi_property,
+						sizeof(hfi_property));
+				if (rc) {
+					s_vpr_e(inst->sid, "%s: set property failed\n", __func__);
+					return rc;
+				}
+			}
+		}
+	}
+	else {
+		if ((current_inst->session_type  == MSM_VIDC_DECODER) && (is_realtime_session(current_inst))) {
+			current_inst->priority = HAL_PRIORITY_HIGH;
+			current_inst->adjusted_priority = current_inst->priority - PRIORITY_OFFSET;
+			hfi_property.prioritytohfi = current_inst->adjusted_priority;
+
+			rc = call_hfi_op(hdev, session_set_property, current_inst->session,
+					HFI_PROPERTY_CONFIG_PRIORITY, &hfi_property,
+					sizeof(hfi_property));
+			if (rc) {
+				s_vpr_e(current_inst->sid, "%s: set property failed\n", __func__);
+				return rc;
+			}
+		}
+	}
+	return 0;
+}
+
 static int msm_vidc_check_mbps_supported(struct msm_vidc_inst *inst)
 {
 	int max_video_load = 0, max_image_load = 0;
 	int video_load = 0, image_load = 0;
+	int video_load_decoder = 0, video_load_encoder = 0, total_load_encoder = 0;
 	enum load_calc_quirks quirks = LOAD_ADMISSION_CONTROL;
 
 	if (inst->state == MSM_VIDC_OPEN_DONE) {
 		image_load = msm_comm_get_device_load(inst->core,
 					MSM_VIDC_ENCODER, MSM_VIDC_IMAGE,
 					quirks);
-		video_load = msm_comm_get_device_load(inst->core,
+		video_load_decoder = msm_comm_get_device_load(inst->core,
 					MSM_VIDC_DECODER, MSM_VIDC_VIDEO,
 					quirks);
-		video_load += msm_comm_get_device_load(inst->core,
+		video_load_encoder = msm_comm_get_device_load(inst->core,
 					MSM_VIDC_ENCODER, MSM_VIDC_VIDEO,
 					quirks);
+		total_load_encoder = video_load_encoder + image_load;
+		video_load = video_load_decoder + video_load_encoder;
 
 		max_video_load = inst->core->resources.max_load;
 		max_image_load = inst->core->resources.max_image_load;
 
+		if ((video_load_encoder > max_video_load) || (total_load_encoder > max_video_load + max_image_load)) {
+                        s_vpr_e(inst->sid,
+                                        "H/W is overloaded. needed: %d max: %d\n",
+                                        video_load_encoder, max_video_load);
+			inst->supported = false;
+			return -EBUSY;
+                }
+
 		if (video_load > max_video_load) {
 			s_vpr_e(inst->sid,
-				"H/W is overloaded. needed: %d max: %d\n",
+				"H/W is overloaded. needed: %d max: %d hence adjusting core load\n",
 				video_load, max_video_load);
 			msm_vidc_print_running_insts(inst->core);
+			inst->adjust_core_load = true;
 			inst->supported = false;
 			return -EBUSY;
 		}
 
 		if (video_load + image_load > max_video_load + max_image_load) {
 			s_vpr_e(inst->sid,
-				"H/W is overloaded. needed: [video + image][%d + %d], max: [video + image][%d + %d]\n",
+				"H/W is overloaded. needed: [video + image][%d + %d], max: [video + image][%d + %d], hence adjusting core load\n",
 				video_load, image_load,
 				max_video_load, max_image_load);
 			msm_vidc_print_running_insts(inst->core);
+			inst->adjust_core_load = true;
 			inst->supported = false;
 			return -EBUSY;
 		}
 	}
+
 	return 0;
 }
 
@@ -7108,6 +7255,31 @@ void msm_comm_put_vidc_buffer(struct msm_vidc_inst *inst,
 	}
 unlock:
 	mutex_unlock(&inst->registeredbufs.lock);
+}
+
+void handle_hidden_buffer_release(struct msm_vidc_inst *inst,
+		struct msm_vidc_buffer *mbuf)
+{
+	int rc;
+
+	mutex_lock(&inst->bufq[OUTPUT_PORT].lock);
+	mbuf->flags &= ~MSM_VIDC_FLAG_HIDDEN;
+	if (!inst->in_reconfig && !inst->out_flush &&
+	    inst->state < MSM_VIDC_RELEASE_RESOURCES) {
+		rc = msm_comm_qbuf_in_rbr(inst, mbuf);
+		if (rc)
+			print_vidc_buffer(VIDC_ERR, "hidden requeue failed",
+				inst, mbuf);
+		mutex_unlock(&inst->bufq[OUTPUT_PORT].lock);
+		return;
+	}
+	mutex_unlock(&inst->bufq[OUTPUT_PORT].lock);
+
+	/* hand it back to the client like a dropped frame */
+	mbuf->vvb.vb2_buf.planes[0].bytesused = 0;
+	mbuf->vvb.flags = 0;
+	msm_comm_put_vidc_buffer(inst, mbuf);
+	msm_comm_vb2_buffer_done(inst, mbuf);
 }
 
 void handle_release_buffer_reference(struct msm_vidc_inst *inst,

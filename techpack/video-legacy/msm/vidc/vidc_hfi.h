@@ -5,7 +5,7 @@
 #ifndef __H_VIDC_HFI_H__
 #define __H_VIDC_HFI_H__
 
-#include <media/msm_media_info.h>
+#include <media/msm_media_info_legacy.h>
 #include "vidc_hfi_helper.h"
 #include "vidc_hfi_api.h"
 
@@ -159,6 +159,8 @@ struct hfi_extradata_header {
 	(HFI_PROPERTY_PARAM_VDEC_OX_START + 0x00D)
 #define HFI_PROPERTY_PARAM_VDEC_DPB_COUNTS \
 	(HFI_PROPERTY_PARAM_VDEC_OX_START + 0x00E)
+#define HFI_PROPERTY_PARAM_VDEC_DPB_COUNTS_AR50 \
+	(HFI_PROPERTY_PARAM_VDEC_COMMON_START + 0x00B)
 #define HFI_PROPERTY_PARAM_VDEC_TIMESTAMP_EXTRADATA			\
 	(HFI_PROPERTY_PARAM_VDEC_OX_START + 0x013)
 #define HFI_PROPERTY_PARAM_VDEC_INTERLACE_VIDEO_EXTRADATA	\
@@ -306,6 +308,7 @@ struct hfi_uncompressed_plane_actual_constraints_info {
 #define HFI_CMD_SYS_OX_START		\
 (HFI_DOMAIN_BASE_COMMON + HFI_ARCH_OX_OFFSET + HFI_CMD_START_OFFSET + 0x0000)
 #define HFI_CMD_SYS_SESSION_ABORT	(HFI_CMD_SYS_OX_START + 0x001)
+#define HFI_CMD_SYS_PING		(HFI_CMD_SYS_OX_START + 0x002)
 
 #define HFI_CMD_SESSION_OX_START	\
 (HFI_DOMAIN_BASE_COMMON + HFI_ARCH_OX_OFFSET + HFI_CMD_START_OFFSET + 0x1000)
@@ -337,6 +340,7 @@ struct hfi_uncompressed_plane_actual_constraints_info {
 
 #define HFI_MSG_SYS_OX_START			\
 (HFI_DOMAIN_BASE_COMMON + HFI_ARCH_OX_OFFSET + HFI_MSG_START_OFFSET + 0x0000)
+#define HFI_MSG_SYS_PING_ACK	(HFI_MSG_SYS_OX_START + 0x2)
 #define HFI_MSG_SYS_SESSION_ABORT_DONE	(HFI_MSG_SYS_OX_START + 0x4)
 
 #define HFI_MSG_SESSION_OX_START		\
@@ -372,6 +376,12 @@ struct hfi_uncompressed_plane_actual_constraints_info {
 
 
 struct hfi_cmd_sys_session_abort_packet {
+	u32 size;
+	u32 packet_type;
+	u32 sid;
+};
+
+struct hfi_cmd_sys_ping_packet {
 	u32 size;
 	u32 packet_type;
 	u32 sid;
@@ -514,6 +524,12 @@ struct hfi_msg_sys_session_abort_done_packet {
 	u32 packet_type;
 	u32 sid;
 	u32 error_type;
+};
+
+struct hfi_msg_sys_ping_ack_pkt {
+	u32 size;
+	u32 packet_type;
+	u32 sid;
 };
 
 struct hfi_msg_sys_property_info_packet {

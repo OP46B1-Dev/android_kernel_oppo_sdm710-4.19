@@ -24,7 +24,7 @@
 #include <media/videobuf2-core.h>
 #include <media/videobuf2-v4l2.h>
 #include "msm_vidc.h"
-#include <media/msm_media_info.h>
+#include <media/msm_media_info_legacy.h>
 #include "vidc_hfi_api.h"
 #include "vidc_hfi_helper.h"
 
@@ -578,6 +578,9 @@ struct msm_vidc_inst {
 	u64 last_qbuf_time_ns;
 	bool active;
 	bool supported;
+	bool adjust_core_load;
+	u32 priority;
+	u32 adjusted_priority;
 };
 
 extern struct msm_vidc_drv *vidc_driver;
@@ -607,6 +610,7 @@ enum msm_vidc_flags {
 	MSM_VIDC_FLAG_DEFERRED            = BIT(0),
 	MSM_VIDC_FLAG_RBR_PENDING         = BIT(1),
 	MSM_VIDC_FLAG_QUEUED              = BIT(2),
+	MSM_VIDC_FLAG_HIDDEN              = BIT(3),
 };
 
 struct msm_vidc_buffer {
