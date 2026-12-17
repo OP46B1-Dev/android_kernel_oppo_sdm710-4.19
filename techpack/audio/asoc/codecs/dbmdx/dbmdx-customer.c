@@ -55,4 +55,3 @@ void customer_dbmdx_clk_disable(struct dbmdx_private *p, enum dbmdx_clocks clk)
 		clk == DBMDX_CLK_CONSTANT ? "constant" : "master");
 }
 EXPORT_SYMBOL(customer_dbmdx_clk_disable);
-
