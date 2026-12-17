@@ -55,6 +55,27 @@
 		reg-names = "anti-rollback", "secure-boot";
 	};
 
+	vooc-switch {
+		compatible = "oplus,reno-vooc-switch";
+		#cooling-cells = <2>;
+		oplus,ffc;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vooc_default>;
+		switch-gpios = <&tlmm 40 GPIO_ACTIVE_HIGH>;
+		charger-id-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		mcu-id-gpios = <&tlmm 117 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 91 GPIO_ACTIVE_HIGH>;
+		data-gpios = <&tlmm 123 GPIO_ACTIVE_HIGH>;
+		clock-gpios = <&tlmm 124 GPIO_ACTIVE_HIGH>;
+		extcon = <&pm660_pdphy>, <&pm660_charger>, <&eud>;
+		fuel-gauge = <&bq27541>;
+		battery-protection = <&short_ic>;
+		oplus,vooc-mcus = <&vooc_n76e>, <&vooc_stm8s>;
+		io-channels = <&pm660_vadc VADC_P_MUX10_1_1>,
+			      <&pm660_vadc VADC_P_MUX5_1_1>;
+		io-channel-names = "charger-id", "usb-temp";
+	};
+
 	fingerprint-id {
 		compatible = "oplus,fp_common";
 		pinctrl-names = "default";
@@ -199,6 +220,44 @@
 		drive-strength = <2>;
 		bias-disable;
 		input-enable;
+	};
+
+	vooc_default: vooc-default {
+		mcu-data {
+			pins = "gpio123";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		mcu-control {
+			pins = "gpio91", "gpio124";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		usb-switch {
+			pins = "gpio40";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		charger-id {
+			pins = "gpio93";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		mcu-id {
+			pins = "gpio117";
+			function = "gpio";
+			drive-strength = <2>;
+			input-enable;
+			bias-pull-up;
+		};
 	};
 
 	ts_int_active: ts-int-active {
@@ -535,13 +594,25 @@
 	#size-cells = <0>;
 	status = "okay";
 
+	vooc_stm8s: fast-charge@26 {
+		compatible = "oplus,stm8s-fastcg";
+		reg = <0x26>;
+		qcom,vooc-fw-type = <8>;
+	};
+
+	vooc_n76e: fast-charge@52 {
+		compatible = "oplus,n76e-fastcg";
+		reg = <0x52>;
+		qcom,vooc-fw-type = <2>;
+	};
+
 	bq27541: fuel-gauge@55 {
 		compatible = "oplus,bq27541-battery";
 		reg = <0x55>;
 		monitored-battery = <&battery>;
 	};
 
-	battery-protection@58 {
+	short_ic: battery-protection@58 {
 		compatible = "oplus,oplus_short-ic";
 		reg = <0x58>;
 		fuel-gauge = <&bq27541>;
@@ -565,6 +636,14 @@
 	channel@14 {
 		reg = <VADC_P_MUX5_1_1>;
 		label = "usb_temp";
+		qcom,pre-scaling = <1 1>;
+		qcom,decimation = <1024>;
+		qcom,hw-settle-time = <200>;
+	};
+
+	channel@19 {
+		reg = <VADC_P_MUX10_1_1>;
+		label = "charger_id";
 		qcom,pre-scaling = <1 1>;
 		qcom,decimation = <1024>;
 		qcom,hw-settle-time = <200>;
