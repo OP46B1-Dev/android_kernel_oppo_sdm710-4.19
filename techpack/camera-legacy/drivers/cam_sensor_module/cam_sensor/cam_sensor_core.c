@@ -777,6 +777,7 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int rc = 0;
 	uint32_t chipid = 0;
+	enum camera_sensor_i2c_type data_type = s_ctrl->sensor_probe_data_type;
 	struct cam_camera_slave_info *slave_info;
 
 	slave_info = &(s_ctrl->sensordata->slave_info);
@@ -788,14 +789,19 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 	}
 
 #ifdef CONFIG_MACH_OPLUS_OP46B1
+	/* Sunny and QTech both describe the 16-bit IMX471 ID as a byte. */
+	if (s_ctrl->soc_info.index == 1 && slave_info->sensor_id == 0x0471 &&
+	    slave_info->sensor_id_reg_addr == 0x0016 &&
+	    data_type == CAMERA_SENSOR_I2C_TYPE_BYTE)
+		data_type = CAMERA_SENSOR_I2C_TYPE_WORD;
+
 	if (cam_sensor_is_gc5035(s_ctrl))
 		rc = cam_sensor_gc5035_id(&s_ctrl->io_master_info, &chipid);
 	else
 #endif
 		rc = camera_io_dev_read(&s_ctrl->io_master_info,
 			slave_info->sensor_id_reg_addr, &chipid,
-			s_ctrl->sensor_probe_addr_type,
-			s_ctrl->sensor_probe_data_type);
+			s_ctrl->sensor_probe_addr_type, data_type);
 	if (rc)
 		return rc;
 
