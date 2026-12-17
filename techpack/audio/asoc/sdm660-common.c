@@ -4670,6 +4670,13 @@ int msm_mi2s_snd_startup(struct snd_pcm_substream *substream)
 				__func__, index, ret);
 			goto clk_off;
 		}
+		if (index == SEC_MI2S &&
+		    !strcmp(rtd->codec_dai->name, "ak4376-AIF1")) {
+			ret = snd_soc_dai_set_fmt(rtd->codec_dai,
+						  fmt | SND_SOC_DAIFMT_I2S);
+			if (ret < 0)
+				goto clk_off;
+		}
 		if (mi2s_intf_conf[index].msm_is_ext_mclk) {
 			mi2s_mclk[index].enable = 1;
 			pr_debug("%s: Enabling mclk, clk_freq_in_hz = %u\n",
