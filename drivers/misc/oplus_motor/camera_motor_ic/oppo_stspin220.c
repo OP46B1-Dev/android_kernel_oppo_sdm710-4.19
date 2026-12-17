@@ -1,6 +1,5 @@
 /************************************************************************************
 ** Copyright (C), 2008-2017, OPPO Mobile Comm Corp., Ltd
-** VENDOR_EDIT
 ** File: oppo_stspin220.c
 **
 ** Description:
@@ -33,15 +32,8 @@
 #include <linux/workqueue.h>
 #include <linux/hrtimer.h>
 
-#ifdef CONFIG_MTK_PLATFORM
-#include <mt-plat/mtk_pwm.h>
-#elif defined(CONFIG_ARCH_SM8150) || defined(CONFIG_ARCH_SM6150)
 #include <linux/pwm.h>
-#else
-#include <linux/qpnp/pin.h>
-#include <linux/qpnp/pwm.h>
-#endif
-
+#include <soc/oplus/system/oplus_project.h>
 #include "oppo_stspin220.h"
 #include "../oppo_motor.h"
 
@@ -65,121 +57,64 @@ static int stspin220_set_direction(int dir);
 static int stspin220_parse_dts(struct oppo_sts_chip *chip)
 {
 	struct device_node *np = chip->dev->of_node;
-	int rc = 0;
+	int rc, gpio;
 
 	chip->pctrl = devm_pinctrl_get(chip->dev);
 
-	if (IS_ERR_OR_NULL(chip->pctrl)) {
-		MOTOR_ERR("failed to get pinctrl\n");
-	}
+	if (IS_ERR(chip->pctrl))
+		return PTR_ERR(chip->pctrl);
 
-#ifndef CONFIG_MTK_PLATFORM
-	chip->pwm_dev = of_pwm_get(np, NULL);
+	chip->pwm_dev = devm_pwm_get(chip->dev, NULL);
+	if (IS_ERR(chip->pwm_dev))
+		return PTR_ERR(chip->pwm_dev);
 
-	if (IS_ERR_OR_NULL(chip->pwm_dev)) {
-		MOTOR_LOG("pwm_dev not specified \n");
-		return -EINVAL;
+	gpio = of_get_named_gpio(np, "boost-gpio", 0);
+	if (gpio < 0)
+		return gpio;
+	rc = devm_gpio_request(chip->dev, gpio, "boost-gpio");
+	if (rc)
+		return rc;
+	chip->boost_gpio = gpio;
 
-	} else {
-		MOTOR_LOG("request pwm seccess\n");
-	}
+	gpio = of_get_named_gpio(np, "step-gpio", 0);
+	if (gpio < 0)
+		return gpio;
+	rc = devm_gpio_request(chip->dev, gpio, "step-gpio");
+	if (rc)
+		return rc;
+	chip->step_gpio = gpio;
 
-#endif
+	gpio = of_get_named_gpio(np, "enable-gpio", 0);
+	if (gpio < 0)
+		return gpio;
+	rc = devm_gpio_request(chip->dev, gpio, "enable-gpio");
+	if (rc)
+		return rc;
+	chip->enable_gpio = gpio;
 
-	chip->boost_gpio = of_get_named_gpio(np, "boost-gpio", 0);
+	gpio = of_get_named_gpio(np, "standby-gpio", 0);
+	if (gpio < 0)
+		return gpio;
+	rc = devm_gpio_request(chip->dev, gpio, "standby-gpio");
+	if (rc)
+		return rc;
+	chip->standby_gpio = gpio;
 
-	if (!gpio_is_valid(chip->boost_gpio)) {
-		MOTOR_LOG("md-boost-gpio gpio not specified\n");
+	gpio = of_get_named_gpio(np, "dir-gpio", 0);
+	if (gpio < 0)
+		return gpio;
+	rc = devm_gpio_request(chip->dev, gpio, "dir-gpio");
+	if (rc)
+		return rc;
+	chip->dir_gpio = gpio;
 
-	} else {
-		rc = gpio_request(chip->boost_gpio, "boost-gpio");
-
-		if (rc) {
-			MOTOR_LOG("request md-boost-gpio gpio failed, rc=%d\n", rc);
-		}
-	}
-
-	chip->step_gpio = of_get_named_gpio(np, "step-gpio", 0);
-
-	if (!gpio_is_valid(chip->step_gpio)) {
-		MOTOR_LOG("md-step-gpio gpio not specified\n");
-
-	} else {
-		rc = gpio_request(chip->step_gpio, "step-gpio");
-
-		if (rc) {
-			MOTOR_LOG("request md-step-gpio failed, rc=%d\n", rc);
-		}
-
-		/*else
-			oppo_gpio_set_value(chip->step_gpio, 0);*/
-	}
-
-	chip->enable_gpio = of_get_named_gpio(np, "enable-gpio", 0);
-
-	if (!gpio_is_valid(chip->enable_gpio)) {
-		MOTOR_LOG("md-enable-gpio gpio not specified\n");
-
-	} else {
-		rc = gpio_request(chip->enable_gpio, "enable-gpio");
-
-		if (rc) {
-			MOTOR_LOG("request md-enavle-gpio gpio failed, rc=%d\n", rc);
-
-		} else {
-			oppo_gpio_set_value(chip->enable_gpio, 0);
-		}
-	}
-
-	chip->standby_gpio = of_get_named_gpio(np, "standby-gpio", 0);
-
-	if (!gpio_is_valid(chip->standby_gpio)) {
-		MOTOR_LOG("standby-gpio gpio not specified\n");
-
-	} else {
-		rc = gpio_request(chip->standby_gpio, "standby-gpio");
-
-		if (rc) {
-			MOTOR_LOG("request standby-gpio failed, rc=%d\n", rc);
-
-		} else {
-			oppo_gpio_set_value(chip->standby_gpio, 0);
-		}
-	}
-
-	chip->dir_gpio = of_get_named_gpio(np, "dir-gpio", 0);
-
-	if (!gpio_is_valid(chip->dir_gpio)) {
-		MOTOR_LOG("md-dir-gpio gpio not specified\n");
-
-	} else {
-		rc = gpio_request(chip->dir_gpio, "dir-gpio");
-
-		if (rc) {
-			MOTOR_LOG("request md-dir-gpio gpio failed, rc=%d\n", rc);
-
-		} else {
-			oppo_gpio_set_value(chip->dir_gpio, 0);
-		}
-	}
-
-	if (oppo_is_support_mode()) {
-		chip->mode1_gpio = of_get_named_gpio(np, "mode1-gpio", 0);
-
-		if (!gpio_is_valid(chip->mode1_gpio)) {
-			MOTOR_LOG("mode1 gpio not specified\n");
-
-		} else {
-			rc = gpio_request(chip->mode1_gpio, "mode1-gpio");
-
-			if (rc) {
-				MOTOR_LOG("request mode1 gpio failed, rc=%d\n", rc);
-
-			} else {
-				oppo_gpio_set_value(chip->mode1_gpio, 0);
-			}
-		}
-	}
+	gpio = of_get_named_gpio(np, "mode1-gpio", 0);
+	if (gpio < 0)
+		return gpio;
+	rc = devm_gpio_request(chip->dev, gpio, "mode1-gpio");
+	if (rc)
+		return rc;
+	chip->mode1_gpio = gpio;
 
 	rc = of_property_read_u32(np, "ratio-a", &chip->ratio_a);
 
@@ -555,8 +490,6 @@ static int stspin220_set_direction(int dir)
 
 static int stspin220_set_working_mode(int mode)
 {
-	int ret = 0;
-
 	if (g_chip == NULL) {
 		MOTOR_LOG("g_chip null \n ");
 		return -EINVAL;
@@ -635,51 +568,9 @@ static int stspin220_calculate_pwm_count(int L, int mode)
 	return pwm_count;
 }
 
-#ifdef CONFIG_MTK_PLATFORM
-static int mtk_pwm_config(int duty_ns, int period_ns, uint32_t wave_num)
-{
-	int l_duration, h_duration;
-
-	l_duration = h_duration = 13 * period_ns / (2 * 1000) -
-				  1; /* (26*period_ns)/(2*2*1000) - 1 */
-	MOTOR_LOG("period %d, l_duration %d, h_duration %d\n", period_ns, l_duration,
-		  h_duration);
-	MOTOR_LOG("wave number %d\n", wave_num);
-
-	g_chip->pwm_setting.pwm_no = PWM1;
-	g_chip->pwm_setting.mode = PWM_MODE_FIFO;
-	g_chip->pwm_setting.clk_div = CLK_DIV2;
-	g_chip->pwm_setting.clk_src = PWM_CLK_NEW_MODE_BLOCK;  /*26MHZ*/
-	g_chip->pwm_setting.pmic_pad = false;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.IDLE_VALUE = false;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.GUARD_VALUE = false;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.STOP_BITPOS_VALUE = 1;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.HDURATION = h_duration;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.LDURATION = l_duration;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.GDURATION = 0;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.SEND_DATA0 = 0xAAAAAAAA;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.SEND_DATA1 = 0xAAAAAAAA;
-	g_chip->pwm_setting.PWM_MODE_FIFO_REGS.WAVE_NUM = wave_num;
-
-	return 0;
-}
-
-static int mtk_pwm_enable(void)
-{
-	return pwm_set_spec_config(&g_chip->pwm_setting);
-}
-
-static void mtk_pwm_disable(void)
-{
-	mt_pwm_disable(g_chip->pwm_setting.pwm_no, false);
-}
-#endif
 
 static int stspin220_pwm_config(int duty_ns, int period_ns, uint32_t wave_num)
 {
-	int pwm_count = 0;
-	int mdmode = 0;
-
 	if (g_chip == NULL) {
 		MOTOR_LOG("g_chip null \n");
 		return -EINVAL;
@@ -687,11 +578,7 @@ static int stspin220_pwm_config(int duty_ns, int period_ns, uint32_t wave_num)
 
 	MOTOR_LOG("duty_ns %d period_ns %d \n", duty_ns, period_ns);
 
-#ifdef CONFIG_MTK_PLATFORM
-	return mtk_pwm_config(duty_ns, period_ns, wave_num);
-#else
 	return pwm_config(g_chip->pwm_dev, duty_ns, period_ns);
-#endif
 }
 
 static int stspin220_pwm_enable(void)
@@ -701,11 +588,7 @@ static int stspin220_pwm_enable(void)
 		return -EINVAL;
 	}
 
-#ifdef CONFIG_MTK_PLATFORM
-	return mtk_pwm_enable();
-#else
 	return pwm_enable(g_chip->pwm_dev);
-#endif
 }
 
 static int stspin220_pwm_disable(void)
@@ -715,11 +598,7 @@ static int stspin220_pwm_disable(void)
 		return -EINVAL;
 	}
 
-#ifdef CONFIG_MTK_PLATFORM
-	mtk_pwm_disable();
-#else
 	pwm_disable(g_chip->pwm_dev);
-#endif
 	return 0;
 }
 
@@ -786,7 +665,11 @@ static int stspin220_platform_probe(struct platform_device *pdev)
 
 	chip->dev = &pdev->dev;
 
-	oppo_register_motor("stspin220", &stspin220_ops);
+	if (!get_project())
+		return -EPROBE_DEFER;
+	ret = oppo_register_motor("stspin220", &stspin220_ops);
+	if (ret)
+		return ret;
 	id = oppo_get_driver_ic_id();
 
 	if (id != STSPIN220) {
@@ -818,26 +701,7 @@ fail:
 	oppo_unregister_motor("stspin220");
 	devm_kfree(&pdev->dev, chip);
 	g_chip = NULL;
-	return -EINVAL;
-}
-
-static int stspin220_platform_remove(struct platform_device *pdev)
-{
-	if (g_chip) {
-		oppo_gpio_free(g_chip->boost_gpio);
-		oppo_gpio_free(g_chip->dir_gpio);
-		oppo_gpio_free(g_chip->enable_gpio);
-
-		if (oppo_is_support_mode()) {
-			oppo_gpio_free(g_chip->mode1_gpio);
-		}
-
-		oppo_gpio_free(g_chip->standby_gpio);
-		kfree(g_chip);
-		g_chip = NULL;
-	}
-
-	return 0;
+	return ret ?: -ENODEV;
 }
 
 static const struct of_device_id of_motor_drv_match[] = {
@@ -848,8 +712,9 @@ MODULE_DEVICE_TABLE(of, of_motor_match);
 
 static struct platform_driver motor_drv_driver = {
 	.probe		= stspin220_platform_probe,
-	.remove		= stspin220_platform_remove,
+
 	.driver		= {
+		.suppress_bind_attrs = true,
 		.name	= "stspin220",
 		.of_match_table = of_motor_drv_match,
 	},
@@ -872,4 +737,3 @@ module_exit(stspin220_exit);
 MODULE_DESCRIPTION("camera motor driver");
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("mofei@oppo.com");
-
