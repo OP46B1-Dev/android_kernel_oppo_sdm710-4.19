@@ -318,6 +318,20 @@
 		bias-disable;
 		input-enable;
 	};
+
+	motor_free_fall_default: motor-free-fall-default {
+		mux {
+			pins = "gpio68";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio68";
+			drive-strength = <2>;
+			input-enable;
+			bias-disable;
+		};
+	};
 };
 
 &soc {
@@ -979,5 +993,38 @@
 		qcom,drive-strength = <2>;
 		power-source = <0>;
 		bias-disable;
+	};
+};
+
+&vendor {
+	camera-motor {
+		compatible = "oppo-motor";
+		panel = <&dsi_oppo18081samsung_ams641rw01_1080_2340_cmd>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <68 IRQ_TYPE_EDGE_RISING>;
+		motor,irq-gpio = <&tlmm 68 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "free_fall_input";
+		pinctrl-0 = <&motor_free_fall_default>;
+		hall-irq-pos = <170>;
+		motor-retard-pos = <430>;
+		terminal-offset = <7 34>;
+		delay-cycle = <13 30 23>;
+		slow-delay-cycle = <28 28 28>;
+		full-speed-param = <68 15500>;
+		up-speed-param = <25 15500>;
+		down-speed-param = <2 156250>;
+		slow-full-speed-param = <58 31250>;
+		slow-up-speed-param = <15 104166>;
+		slow-down-speed-param = <2 156250>;
+		stop-neg-point = <4 4>;
+		stop-pos-point = <4 4>;
+		hall-data-sign = <0>;
+		press-irq-makeup = <55 55>;
+		extre_stop_support;
+		monotonicity-offset = <25>;
+		cali-retard-offset = <15 40>;
+		hall-max-thrd = <0 0>;
+		mag_noise_support;
+		mag_noise_pattern = <100 513 1 513 200 1 1>;
 	};
 };
