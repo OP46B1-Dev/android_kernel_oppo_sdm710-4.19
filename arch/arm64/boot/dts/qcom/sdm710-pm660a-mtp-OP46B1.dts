@@ -346,6 +346,21 @@
 		input-enable;
 	};
 
+	ts_int_active: ts-int-active {
+		pins = "gpio125";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	ts_reset_active: ts-reset-active {
+		pins = "gpio119";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
 	fp_id_default: fp-id-default {
 		pins = "gpio23";
 		function = "gpio";
@@ -607,6 +622,56 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&nfc_irq_default &nfc_control_default
 			     &nfc_clk_default>;
+	};
+};
+
+&qupv3_se9_i2c {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	touchscreen@20 {
+		compatible = "synaptics-s3706";
+		reg = <0x20>;
+		chip-name = "S3706";
+		panel = <&dsi_oppo18081samsung_ams641rw01_1080_2340_cmd>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <125 IRQ_TYPE_LEVEL_LOW>;
+		irq-gpio = <&tlmm 125 GPIO_ACTIVE_LOW>;
+		reset-gpio = <&tlmm 119 GPIO_ACTIVE_LOW>;
+		reset_t0-gpio = <&tlmm 99 GPIO_ACTIVE_LOW>;
+		enable2v8_gpio = <&pm660_gpios 13 GPIO_ACTIVE_HIGH>;
+		vdd_2v8-supply = <&pm660l_l2>;
+		vcc_1v8-supply = <&pm660_l8>;
+		vdd_2v8_volt = <2960000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_int_active &ts_reset_active>;
+
+		touchpanel,max-num-support = <10>;
+		touchpanel,tx-rx-num = <16 33>;
+		touchpanel,panel-coords = <1080 2340>;
+		touchpanel,display-coords = <1080 2340>;
+		touchpanel,touchmajor-limit = <0 54>;
+		touchpanel,button-type = <4 0>;
+		touchpanel.button-TRx = <0 0>;
+		platform_support_project = <18097>;
+		platform_support_project_dir = <18097>;
+		platform_support_project_commandline = "default_commandline";
+
+		black_gesture_support;
+		fw_edge_limit_support;
+		fw_corner_limit_support;
+		charger_pump_support;
+		game_switch_support;
+		face_detect_support;
+		smart_gesture_support;
+		pressure_report_support;
+		fw_update_app_support;
+		fingerprint_underscreen_support;
+		rt155_fdreplace_rt59_support;
+		report_point_first_support;
+		report_120hz_support;
+		health_monitor_v2_support;
 	};
 };
 
