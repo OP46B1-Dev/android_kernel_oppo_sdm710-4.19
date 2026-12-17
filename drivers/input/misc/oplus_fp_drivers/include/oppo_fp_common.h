@@ -70,7 +70,7 @@ enum {
 struct fp_data {
     struct device *dev;
     uint32_t fp_id_amount;
-    uint32_t gpio_index[MAX_ID_AMOUNT];
+    int gpio_index[MAX_ID_AMOUNT];
     uint32_t fp_id[MAX_ID_AMOUNT];
     fp_vendor_t fpsensor_type;
 };
