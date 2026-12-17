@@ -685,6 +685,14 @@
 		reg = <0x55>;
 		monitored-battery = <&battery>;
 	};
+
+	battery-protection@58 {
+		compatible = "oplus,oplus_short-ic";
+		reg = <0x58>;
+		fuel-gauge = <&bq27541>;
+		io-channels = <&pm660_vadc VADC_P_MUX5_1_1>;
+		io-channel-names = "usb-temp";
+	};
 };
 
 &pm660_vadc {
@@ -698,6 +706,14 @@
 		qcom,decimation = <1024>;
 		qcom,hw-settle-time = <200>;
 	};
+
+	channel@14 {
+		reg = <VADC_P_MUX5_1_1>;
+		label = "usb_temp";
+		qcom,pre-scaling = <1 1>;
+		qcom,decimation = <1024>;
+		qcom,hw-settle-time = <200>;
+	};
 };
 
 &pm660_charger {
@@ -705,6 +721,7 @@
 	/delete-property/ qcom,auto-recharge-soc;
 	qcom,usb-icl-ua = <2000000>;
 	qcom,fcc-max-ua = <2000000>;
+	qcom,fv-max-uv = <4387000>;
 	qcom,hvdcp-disable;
 	qcom,float-option = <1>;
 };
