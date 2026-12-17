@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2018-2020 Oplus. All rights reserved.
+
+config OPLUS_OPROJECT
+	bool "OPLUS Qualcomm project information"
+	depends on QCOM_SMEM=y && PROC_FS && OF
+	help
+	  Read the board and project identifiers supplied by the bootloader
+	  through SMEM and expose the version files used by vendor services.
+	  The camera HAL and modem storage service need the project number
+	  and hardware revision to select device-specific settings.

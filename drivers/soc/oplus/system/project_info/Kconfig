@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2018-2020 Oplus. All rights reserved.
+
+config OPLUS_PROJECTINFO
+	bool "OPLUS boot mode"
+	depends on SYSFS
+	help
+	  Decode the factory and charging modes supplied by the bootloader
+	  and expose the factory mode in /sys/systeminfo/ftmmode.
+	  Other OPLUS drivers use the boot mode to distinguish a factory
+	  test or charger boot from a normal Android boot.
