@@ -690,6 +690,7 @@ struct touchpanel_data {
     uint32_t irq_flags_cover; /*cover irq setting flag*/
 
     int gesture_enable; /*control state of black gesture*/
+    u32 gesture_mask;
 #if GESTURE_RATE_MODE
     int geature_ignore;
 #endif
@@ -697,6 +698,7 @@ struct touchpanel_data {
     int es_enable;
     int fd_enable;
     int fp_enable;
+    bool fp_wake_enable;
     int touch_count;
     int glove_enable;                   /*control state of glove gesture*/
     int limit_enable;                   /*control state of limit ebale */
