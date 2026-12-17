@@ -207,6 +207,33 @@
 		reg = <0x78019c 0x4>, <0x780350 0x4>;
 		reg-names = "anti-rollback", "secure-boot";
 	};
+
+	fingerprint-id {
+		compatible = "oplus,fp_common";
+		pinctrl-names = "default";
+		pinctrl-0 = <&fp_id_default>;
+		oplus,fp_gpio_num = <1>;
+		oplus,fp_gpio_0 = <&tlmm 23 GPIO_ACTIVE_HIGH>;
+
+		goodix-optical {
+			oplus,fp-id = <1>;
+			vendor-chip = <11>;
+			eng-menu = "-1,-1";
+			chip-name = "G_OPTICAL_G2";
+		};
+	};
+
+	fingerprint {
+		compatible = "goodix,goodix_fp";
+		panel = <&dsi_oppo18081samsung_ams641rw01_1080_2340_cmd>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&fp_irq_default>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <121 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&tlmm 80 GPIO_ACTIVE_LOW>;
+		ldo-supply = <&pm660l_l5>;
+		goodix,ldo-load-ua = <150000>;
+	};
 };
 
 &usb0 {
@@ -321,6 +348,22 @@
 &tlmm {
 	volume_keys_default: volume-keys-state {
 		pins = "gpio24", "gpio92";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		input-enable;
+	};
+
+	fp_id_default: fp-id-default {
+		pins = "gpio23";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	fp_irq_default: fp-irq-default {
+		pins = "gpio121";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
