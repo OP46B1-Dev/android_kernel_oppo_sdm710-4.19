@@ -261,6 +261,14 @@
 		ldo-supply = <&pm660l_l5>;
 		goodix,ldo-load-ua = <150000>;
 	};
+
+	sec_mi2s_gpios: sec-mi2s-pinctrl {
+		compatible = "qcom,msm-cdc-pinctrl";
+		pinctrl-names = "aud_active", "aud_sleep";
+		pinctrl-0 = <&sec_i2s_sck_active &sec_i2s_data0_active>;
+		pinctrl-1 = <&sec_i2s_sck_sleep &sec_i2s_data0_sleep>;
+		qcom,lpi-gpios;
+	};
 };
 
 &usb0 {
@@ -616,6 +624,22 @@
 			bias-pull-up;
 		};
 	};
+
+	sec_i2s_mclk_active: sec-mi2s-mclk-active {
+		pins = "gpio79";
+		function = "sec_mi2s";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	sec_i2s_mclk_sleep: sec-mi2s-mclk-sleep {
+		pins = "gpio79";
+		function = "sec_mi2s";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
 };
 
 &soc {
@@ -717,6 +741,12 @@
 		dhall,id = <1>;
 		vdd_2v8-supply = <&pm660l_l3>;
 		vcc_1v8-supply = <&pm660_l14>;
+	};
+
+	ak4376: dac@10 {
+		compatible = "akm,ak4376";
+		reg = <0x10>;
+		reset-gpios = <&tlmm 50 GPIO_ACTIVE_LOW>;
 	};
 
 	nfc@28 {
@@ -872,7 +902,7 @@
 	};
 };
 
-/* Internal audio codec */
+/* Audio codecs */
 &int_codec {
 	status = "okay";
 	qcom,wsa-disable;
@@ -917,8 +947,11 @@
 	qcom,cdc-comp-gpios = <&cdc_comp_gpios>;
 	qcom,cdc-dmic-gpios = <&cdc_dmic_gpios>;
 
-	asoc-codec = <&stub_codec>, <&msm_digital_codec>, <&pmic_analog_codec>;
-	asoc-codec-names = "msm-stub-codec.1", "msm-dig-codec", "analog-codec";
+	qcom,sec-mi2s-gpios = <&sec_mi2s_gpios>;
+	asoc-codec = <&stub_codec>, <&msm_digital_codec>, <&pmic_analog_codec>,
+		     <&ak4376>;
+	asoc-codec-names = "msm-stub-codec.1", "msm-dig-codec", "analog-codec",
+			   "ak4376";
 };
 
 &lpi_tlmm {
@@ -928,6 +961,30 @@
 		drive-strength = <2>;
 		bias-disable;
 		input-enable;
+	};
+
+	sec_i2s_sck_active: sec-mi2s-clock-active {
+		pins = "gpio8", "gpio9";
+		function = "func3";
+		drive-strength = <8>;
+	};
+
+	sec_i2s_sck_sleep: sec-mi2s-clock-sleep {
+		pins = "gpio8", "gpio9";
+		function = "func3";
+		drive-strength = <2>;
+	};
+
+	sec_i2s_data0_active: sec-mi2s-data-active {
+		pins = "gpio10";
+		function = "func4";
+		drive-strength = <8>;
+	};
+
+	sec_i2s_data0_sleep: sec-mi2s-data-sleep {
+		pins = "gpio10";
+		function = "func4";
+		drive-strength = <2>;
 	};
 };
 
@@ -1521,4 +1578,12 @@
 		ratio-c = <20>;
 		ratio-d = <32>;
 	};
+};
+
+&dai_mi2s1 {
+	qcom,msm-mi2s-rx-lines = <1>;
+	qcom,msm-mi2s-tx-lines = <0>;
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&sec_i2s_mclk_active>;
+	pinctrl-1 = <&sec_i2s_mclk_sleep>;
 };
