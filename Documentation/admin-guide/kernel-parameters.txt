@@ -4336,6 +4336,20 @@
 	shapers=	[NET]
 			Maximal number of shapers.
 
+	short_c_battery_status= [ARM64,OP46B1]
+			Saved battery short-circuit status (0 to 5). Zero means
+			no fault. A saved fault applies only when both software
+			switches below are enabled.
+
+	short_c_feature_hw_status= [ARM64,OP46B1]
+			Enable the short-circuit IC charging limit. Default off.
+
+	short_c_feature_sw_status= [ARM64,OP46B1]
+			Honor the saved battery fault. Default on.
+
+	short_c_switch_status= [ARM64,OP46B1]
+			Enable software short-circuit limits. Default off.
+
 	simeth=		[IA-64]
 	simscsi=
 
