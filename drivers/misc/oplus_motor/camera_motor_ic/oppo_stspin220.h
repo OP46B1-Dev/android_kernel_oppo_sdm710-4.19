@@ -1,6 +1,5 @@
 /************************************************************************************
 ** Copyright (C), 2008-2017, OPPO Mobile Comm Corp., Ltd
-** VENDOR_EDIT
 ** File: oppo_drv8834.h
 **
 ** Description:
@@ -31,9 +30,6 @@ enum {
 struct oppo_sts_chip {
 	struct device	*dev;
 	struct pwm_device *pwm_dev;
-#ifdef CONFIG_MTK_PLATFORM
-	struct pwm_spec_config pwm_setting;
-#endif
 	struct pinctrl *pctrl;
 	struct pinctrl_state *pwm_state;
 	struct pinctrl_state *boost_state;
@@ -58,4 +54,3 @@ struct oppo_sts_chip {
 };
 
 #endif /* __OPPO_DRV8834_H__*/
-
