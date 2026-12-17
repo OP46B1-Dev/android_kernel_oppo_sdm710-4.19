@@ -1324,6 +1324,17 @@ config SND_SOC_TFA98XX
 	depends on I2C=y && GPIOLIB && OPLUS_PROJECTINFO
 	select REGMAP_I2C
 
+config SND_SOC_DBMDX
+	bool "DSP Group DBMD4 voice trigger over SPI"
+	depends on SPI && GPIOLIB && OF
+	select FW_LOADER
+
+config SND_SOC_DBMDX_SND_CAPTURE
+	def_bool SND_SOC_DBMDX
+
+config SND_SOC_DBMD4_SPI
+	def_bool SND_SOC_DBMDX
+
 endif
 
 endmenu
