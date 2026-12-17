@@ -683,6 +683,19 @@
 	};
 };
 
+&qupv3_se10_i2c {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	bq27541: fuel-gauge@55 {
+		compatible = "oplus,bq27541-battery";
+		oplus,modify-soc-smooth;
+		reg = <0x55>;
+		monitored-battery = <&battery>;
+	};
+};
+
 &pm660_vadc {
 	#address-cells = <1>;
 	#size-cells = <0>;
@@ -900,6 +913,12 @@
 };
 
 &{/} {
+	battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <3765000>;
+		charge-term-current-microamp = <200000>;
+	};
+
 	led_flash_rear: camera-flash-rear {
 		compatible = "qcom,camera-flash";
 		cell-index = <0>;
