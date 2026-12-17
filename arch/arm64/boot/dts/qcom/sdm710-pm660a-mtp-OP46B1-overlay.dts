@@ -55,6 +55,33 @@
 		reg-names = "anti-rollback", "secure-boot";
 	};
 
+	vooc-switch {
+		compatible = "oplus,reno-vooc-switch";
+		usb-controller = <&usb0>;
+		#cooling-cells = <2>;
+		oplus,ffc;
+		pinctrl-names = "default", "clock-low", "clock-high",
+				"data-in", "data-out";
+		pinctrl-0 = <&vooc_default>;
+		pinctrl-1 = <&vooc_clock_low>;
+		pinctrl-2 = <&vooc_clock_high>;
+		pinctrl-3 = <&vooc_data_in>;
+		pinctrl-4 = <&vooc_data_out>;
+		switch-gpios = <&tlmm 40 GPIO_ACTIVE_HIGH>;
+		charger-id-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		mcu-id-gpios = <&tlmm 117 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 91 GPIO_ACTIVE_HIGH>;
+		data-gpios = <&tlmm 123 GPIO_ACTIVE_HIGH>;
+		clock-gpios = <&tlmm 124 GPIO_ACTIVE_HIGH>;
+		extcon = <&pm660_pdphy>, <&pm660_charger>, <&eud>;
+		panel = <&dsi_oppo18081samsung_ams641rw01_1080_2340_cmd>;
+		fuel-gauge = <&bq27541>;
+		battery-protection = <&short_ic>;
+		oplus,vooc-mcus = <&vooc_n76e>, <&vooc_stm8s>;
+		io-channels = <&pm660_vadc VADC_P_MUX10_1_1>;
+		io-channel-names = "charger-id";
+	};
+
 	fingerprint-id {
 		compatible = "oplus,fp_common";
 		pinctrl-names = "default";
@@ -199,6 +226,73 @@
 		drive-strength = <2>;
 		bias-disable;
 		input-enable;
+	};
+
+	ship_idle: ship-idle {
+		pins = "gpio67";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+
+	ship_active: ship-active {
+		pins = "gpio67";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		output-high;
+	};
+
+	vooc_default: vooc-default {
+		mcu-control {
+			pins = "gpio91", "gpio123", "gpio124";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		usb-switch {
+			pins = "gpio40";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		charger-id {
+			pins = "gpio93";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		mcu-id {
+			pins = "gpio117";
+			function = "gpio";
+			drive-strength = <2>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	vooc_clock_low: vooc-clock-low {
+		pins = "gpio124";
+		bias-pull-down;
+	};
+
+	vooc_clock_high: vooc-clock-high {
+		pins = "gpio124";
+		bias-pull-up;
+	};
+
+	vooc_data_in: vooc-data-in {
+		pins = "gpio123";
+		bias-pull-up;
+	};
+
+	vooc_data_out: vooc-data-out {
+		pins = "gpio123";
+		bias-pull-down;
 	};
 
 	ts_int_active: ts-int-active {
@@ -535,6 +629,18 @@
 	#size-cells = <0>;
 	status = "okay";
 
+	vooc_stm8s: fast-charge@26 {
+		compatible = "oplus,stm8s-fastcg";
+		reg = <0x26>;
+		qcom,vooc-fw-type = <8>;
+	};
+
+	vooc_n76e: fast-charge@52 {
+		compatible = "oplus,n76e-fastcg";
+		reg = <0x52>;
+		qcom,vooc-fw-type = <2>;
+	};
+
 	bq27541: fuel-gauge@55 {
 		compatible = "oplus,bq27541-battery";
 		oplus,modify-soc-smooth;
@@ -560,15 +666,34 @@
 		qcom,decimation = <1024>;
 		qcom,hw-settle-time = <200>;
 	};
+
+	channel@19 {
+		reg = <VADC_P_MUX10_1_1>;
+		label = "charger_id";
+		qcom,pre-scaling = <1 1>;
+		qcom,decimation = <1024>;
+		qcom,hw-settle-time = <200>;
+	};
+};
+
+&pm660_pdphy {
+	qcom,default-sink-caps = <5000 3000>;
+	qcom,pps-disabled;
 };
 
 &pm660_charger {
+	compatible = "oplus,pm660-charger-18097", "qcom,qpnp-smb2";
+	monitored-battery = <&battery>;
+	pinctrl-names = "default", "ship-active";
+	pinctrl-0 = <&ship_idle>;
+	pinctrl-1 = <&ship_active>;
 	/delete-property/ qcom,wipower-max-uw;
 	/delete-property/ qcom,auto-recharge-soc;
 	qcom,usb-icl-ua = <2000000>;
 	qcom,fcc-max-ua = <2000000>;
 	qcom,fv-max-uv = <4387000>;
 	qcom,hvdcp-disable;
+	qcom,disable-hvdcp-detection;
 	qcom,float-option = <1>;
 };
 
