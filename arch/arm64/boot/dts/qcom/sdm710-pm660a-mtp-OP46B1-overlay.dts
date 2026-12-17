@@ -116,6 +116,14 @@
 		pinctrl-1 = <&sec_i2s_sck_sleep &sec_i2s_data0_sleep>;
 		qcom,lpi-gpios;
 	};
+
+	tert_mi2s_gpios: tert-mi2s-pinctrl {
+		compatible = "qcom,msm-cdc-pinctrl";
+		pinctrl-names = "aud_active", "aud_sleep";
+		pinctrl-0 = <&ter_i2s_clk_active &ter_i2s_data0_active
+			     &ter_i2s_data1_active>;
+		pinctrl-1 = <&ter_i2s_clk_sleep &ter_i2s_input_sleep>;
+	};
 };
 
 &usb0 {
@@ -487,6 +495,29 @@
 		bias-pull-down;
 		output-low;
 	};
+
+	ter_i2s_clk_active: tert-mi2s-clock-active {
+		pins = "gpio75", "gpio76";
+		function = "ter_mi2s";
+		drive-strength = <8>;
+		output-high;
+	};
+
+	ter_i2s_clk_sleep: tert-mi2s-sleep {
+		pins = "gpio75", "gpio76", "gpio78";
+		function = "ter_mi2s";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+
+	ter_i2s_input_sleep: tert-mi2s-input-sleep {
+		pins = "gpio77";
+		function = "ter_mi2s";
+		drive-strength = <2>;
+		bias-pull-down;
+		input-enable;
+	};
 };
 
 &soc {
@@ -613,6 +644,12 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&nfc_irq_default &nfc_control_default
 			     &nfc_clk_default>;
+	};
+
+	tfa98xx: amplifier@35 {
+		compatible = "nxp,tfa98xx";
+		reg = <0x35>;
+		vdd-supply = <&pm660_l13>;
 	};
 };
 
@@ -795,10 +832,11 @@
 	qcom,cdc-dmic-gpios = <&cdc_dmic_gpios>;
 
 	qcom,sec-mi2s-gpios = <&sec_mi2s_gpios>;
+	qcom,tert-mi2s-gpios = <&tert_mi2s_gpios>;
 	asoc-codec = <&stub_codec>, <&msm_digital_codec>, <&pmic_analog_codec>,
-		     <&ak4376>;
+		     <&ak4376>, <&tfa98xx>;
 	asoc-codec-names = "msm-stub-codec.1", "msm-dig-codec", "analog-codec",
-			   "ak4376";
+			   "ak4376", "tfa98xx";
 };
 
 &lpi_tlmm {
@@ -1433,4 +1471,9 @@
 	pinctrl-names = "default", "sleep";
 	pinctrl-0 = <&sec_i2s_mclk_active>;
 	pinctrl-1 = <&sec_i2s_mclk_sleep>;
+};
+
+&dai_mi2s2 {
+	qcom,msm-mi2s-rx-lines = <1>;
+	qcom,msm-mi2s-tx-lines = <2>;
 };
