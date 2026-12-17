@@ -1,6 +1,5 @@
 /************************************************************************************
 ** Copyright (C), 2008-2017, OPPO Mobile Comm Corp., Ltd
-** VENDOR_EDIT
 ** File: oppo_m1120.h
 **
 ** Description:
@@ -211,6 +210,7 @@ struct oppo_dhall_chip {
 	struct pinctrl_state *irq_state;
 	m1120_reg_t		reg;
 	bool			irq_enabled;
+	bool			irq_wake;
 	unsigned int		id;
 	int			calibrated_data;
 	int			irq_source;
@@ -232,4 +232,3 @@ struct oppo_dhall_chip {
 };
 
 #endif /* __M1120_H__*/
-
