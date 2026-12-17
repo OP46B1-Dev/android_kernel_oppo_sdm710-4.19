@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config OPLUS_CHARGER
+	bool "OPPO Reno battery management"
+	depends on MACH_OPLUS_OP46B1 && QPNP_SMB2=y && I2C=y && IIO=y && EXTCON=y
+	depends on DRM_PANEL=y && USB_DWC3_MSM=y
+	select CRYPTO_SHA256
+	help
+	  Enable the external fuel gauge, battery protection monitor and
+	  PM660 charging limits for the single-cell OPPO Reno.
+	  The charging policy samples the external gauge, monitors battery
+	  and connector temperature and applies PMIC votes. USB remains
+	  dual-role until charger identification. A dedicated charger may
+	  use VOOC after the port confirms sink mode. SMB2 handles the
+	  finishing stages. The MCU and adapter use separate firmware.

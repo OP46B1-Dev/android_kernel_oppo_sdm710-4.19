@@ -1,0 +1,50 @@
+OPPO Reno single-cell VOOC switch
+=================================
+
+The 18097 board routes USB D+ and D- to an external charging MCU. A strap
+selects one of two MCU variants that share the same control lines.
+
+Required properties
+-------------------
+
+- compatible must be "oplus,reno-vooc-switch".
+- switch-gpios selects the MCU when high.
+- charger-id-gpios enables charger identification when high.
+- mcu-id-gpios reads low for N76E and high for STM8S.
+- reset-gpios, clock-gpios and data-gpios specify the active-high MCU
+  reset, AP clock and bidirectional data signals. The data line also
+  provides the rising-edge interrupt.
+- pinctrl-names must contain "default", "clock-low", "clock-high",
+  "data-in" and "data-out", in order.
+- pinctrl-0 sets up the GPIO mux, drive strengths and idle biases.
+- pinctrl-1 and pinctrl-2 change only the clock bias to pull-down
+  and pull-up respectively.
+- pinctrl-3 and pinctrl-4 change only the data bias to pull-up for
+  reception and pull-down for transmission respectively.
+- extcon lists the PM660 PD PHY, SMB2 charger and EUD, in order.
+- panel references the display panel used for screen state notifications.
+- fuel-gauge and battery-protection reference the external fuel gauge
+  and battery protection controller.
+- oplus,vooc-mcus lists the N76E and STM8S I2C nodes, in strap order.
+  Both must be on the same bus as the battery protection controller.
+- io-channels and io-channel-names specify the "charger-id" ADC input.
+- #cooling-cells must be 2.
+
+Optional properties
+-------------------
+
+- oplus,ffc enables the PMIC finishing stages after normal completion.
+- An additional ADC input named "usb-temp" may be supplied in io-channels
+  and io-channel-names for boards with a connector thermistor.
+
+External fuel gauge and protection IC
+-------------------------------------
+
+The "oplus,bq27541-battery" node may specify oplus,modify-soc-smooth
+to program the 18097 smoothing parameters at startup and shutdown.
+Only the BQ27411 uses these parameters. The BQ27541 and ZY0602 ignore
+the property.
+
+The "oplus,oplus_short-ic" node uses I2C address 0x58 and must provide
+a fuel-gauge phandle to the gauge on the shared bus. The charge policy
+runs on this controller even before the VOOC switch binds.
