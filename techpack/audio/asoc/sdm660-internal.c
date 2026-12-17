@@ -3083,6 +3083,25 @@ static void msm_int_dt_parse_cap_info(struct platform_device *pdev,
 		 MICBIAS_EXT_BYP_CAP : MICBIAS_NO_EXT_BYP_CAP);
 }
 
+/* Bind populated external codecs by phandle, independent of I2C numbering. */
+static void msm_mi2s_set_codec(struct device *dev, struct snd_soc_dai_link *links,
+			       int id, const char *name, const char *dai)
+{
+	int i;
+
+	if (of_property_match_string(dev->of_node, "asoc-codec-names", name) < 0)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(msm_mi2s_be_dai_links); i++) {
+		if (links[i].id != id)
+			continue;
+
+		links[i].codec_name = name;
+		links[i].codec_dai_name = dai;
+		return;
+	}
+}
+
 static struct snd_soc_card *msm_int_populate_sndcard_dailinks(
 						struct device *dev)
 {
@@ -3113,6 +3132,9 @@ static struct snd_soc_card *msm_int_populate_sndcard_dailinks(
 		memcpy(dailink + len1,
 		       msm_mi2s_be_dai_links,
 		       sizeof(msm_mi2s_be_dai_links));
+		msm_mi2s_set_codec(dev, &dailink[len1],
+				    MSM_BACKEND_DAI_SECONDARY_MI2S_RX,
+				    "ak4376", "ak4376-AIF1");
 		if (of_property_read_bool(dev->of_node, "qcom,mi2s-aqt-enabled")) {
 			int i;
 

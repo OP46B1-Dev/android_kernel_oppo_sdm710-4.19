@@ -1312,4 +1312,13 @@ config SND_SOC_TPA6130A2
 	tristate "Texas Instruments TPA6130A2 headphone amplifier"
 	depends on I2C
 
+if MACH_OPLUS_SDM710 && SND_SOC=y
+
+config SND_SOC_AK4376
+	bool "AKM AK4376 stereo DAC"
+	depends on I2C=y && GPIOLIB
+	select REGMAP_I2C
+
+endif
+
 endmenu
