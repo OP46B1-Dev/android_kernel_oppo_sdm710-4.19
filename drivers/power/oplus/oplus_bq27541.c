@@ -12,6 +12,8 @@
 #include <linux/power_supply.h>
 #include <linux/workqueue.h>
 
+#include "oplus_vooc.h"
+
 #define BQ_CONTROL			0x00
 #define BQ_DEVICE_TYPE			0x0001
 #define DEVICE_TYPE_BQ27541		0x0541
@@ -149,7 +151,10 @@ static int oplus_gauge_get_property(struct power_supply *psy,
 		return -EINVAL;
 	}
 
+	if (!oplus_vooc_bus_get())
+		return -EBUSY;
 	raw = i2c_smbus_read_word_data(gauge->client, reg);
+	oplus_vooc_bus_put();
 	if (raw < 0)
 		return raw;
 
@@ -226,7 +231,10 @@ static int oplus_gauge_probe(struct i2c_client *client,
 
 	gauge->client = client;
 	gauge->design_uah = design;
+	if (!oplus_vooc_bus_get())
+		return -EPROBE_DEFER;
 	ret = oplus_gauge_identify(gauge);
+	oplus_vooc_bus_put();
 	if (ret)
 		return ret;
 

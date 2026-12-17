@@ -13,6 +13,8 @@
 #include <linux/power_supply.h>
 #include <linux/workqueue.h>
 
+#include "oplus_vooc.h"
+
 #define SHORT_IC_CHIP_ID	0x00
 #define SHORT_IC_MODE		0x03
 #define SHORT_IC_OTP		0x08
@@ -25,6 +27,9 @@
 #define USB_COOL_UV		710000
 #define USB_OPEN_UV		1779000
 
+#define NORMAL_FV_UV		4387000
+#define FFC_FV_UV		4500000
+
 struct oplus_protection {
 	struct i2c_client *client;
 	struct power_supply *gauge;
@@ -33,6 +38,8 @@ struct oplus_protection {
 	struct votable *fv;
 	struct votable *disable;
 	struct delayed_work poll;
+	struct mutex lock;
+	bool ffc;
 	bool usb_hot;
 	bool stopped;
 };
@@ -90,7 +97,10 @@ static int oplus_apply_limits(struct oplus_protection *chip)
 	union power_supply_propval temp, voltage;
 	int ret, i;
 
+	if (!oplus_vooc_bus_get())
+		return -EBUSY;
 	ret = oplus_check_protection(chip);
+	oplus_vooc_bus_put();
 	if (ret)
 		return ret;
 
@@ -118,7 +128,75 @@ static int oplus_apply_limits(struct oplus_protection *chip)
 	ret = vote(chip->fcc, RENO_VOTER, true, limit->current_ua);
 	if (ret)
 		return ret;
+	if (chip->ffc && temp.intval >= 120 && temp.intval < 400)
+		return vote(chip->fv, RENO_VOTER, true, FFC_FV_UV);
 	return vote(chip->fv, RENO_VOTER, true, limit->voltage_uv);
+}
+
+/*
+ * Only change the ordinary 18097 profile. Independent thermal and charger
+ * votes remain active. Clamp the protection vote before restoring SMB2.
+ */
+int oplus_set_ffc(struct i2c_client *client, struct power_supply *batt,
+		  bool enable)
+{
+	struct oplus_protection *chip = i2c_get_clientdata(client);
+	union power_supply_propval fv, temp;
+	int ret = 0;
+
+	if (!chip)
+		return -ENODEV;
+
+	mutex_lock(&chip->lock);
+	if (enable == chip->ffc)
+		goto out;
+
+	if (!enable) {
+		chip->ffc = false;
+		if (get_client_vote(chip->fv, RENO_VOTER) > NORMAL_FV_UV) {
+			ret = vote(chip->fv, RENO_VOTER, true, NORMAL_FV_UV);
+			if (ret)
+				ret = rerun_election(chip->fv);
+		}
+		/* Leave an intervening lower profile in place. */
+		if (power_supply_get_property(batt, POWER_SUPPLY_PROP_VOLTAGE_MAX,
+					      &fv) || fv.intval == FFC_FV_UV) {
+			fv.intval = NORMAL_FV_UV;
+			if (power_supply_set_property(batt,
+					POWER_SUPPLY_PROP_VOLTAGE_MAX, &fv))
+				ret = -EIO;
+		}
+		if (ret)
+			vote(chip->disable, RENO_VOTER, true, 0);
+		goto out;
+	}
+
+	if (chip->stopped || is_client_vote_enabled(chip->disable, RENO_VOTER) ||
+	    power_supply_get_property(chip->gauge, POWER_SUPPLY_PROP_TEMP,
+				      &temp) ||
+	    temp.intval < 120 || temp.intval >= 400 ||
+	    power_supply_get_property(batt, POWER_SUPPLY_PROP_VOLTAGE_MAX, &fv) ||
+	    fv.intval != NORMAL_FV_UV ||
+	    get_client_vote(chip->fv, RENO_VOTER) != NORMAL_FV_UV ||
+	    get_effective_result(chip->fv) != NORMAL_FV_UV) {
+		ret = -ERANGE;
+		goto out;
+	}
+
+	fv.intval = FFC_FV_UV;
+	ret = power_supply_set_property(batt, POWER_SUPPLY_PROP_VOLTAGE_MAX, &fv);
+	if (ret)
+		goto out;
+	chip->ffc = true;
+	ret = oplus_apply_limits(chip);
+	if (ret || get_effective_result(chip->fv) != FFC_FV_UV) {
+		ret = -EIO;
+		/* The caller restores the profile before releasing CHG_DISABLE. */
+		goto out;
+	}
+out:
+	mutex_unlock(&chip->lock);
+	return ret;
 }
 
 static void oplus_protection_poll(struct work_struct *work)
@@ -129,7 +207,10 @@ static void oplus_protection_poll(struct work_struct *work)
 	struct device *dev = &chip->client->dev;
 	int ret, rc;
 
+	mutex_lock(&chip->lock);
 	ret = oplus_apply_limits(chip);
+	if (ret == -EBUSY)
+		goto requeue;
 	rc = vote(chip->disable, RENO_VOTER, ret != 0, 0);
 	if (rc)
 		dev_err_ratelimited(dev, "charge disable vote failed: %d\n", rc);
@@ -137,6 +218,8 @@ static void oplus_protection_poll(struct work_struct *work)
 		dev_warn(dev, "battery or connector protection tripped: %d\n",
 			 ret);
 	chip->stopped = ret != 0;
+requeue:
+	mutex_unlock(&chip->lock);
 	queue_delayed_work(system_freezable_wq, &chip->poll, 5 * HZ);
 }
 
@@ -150,7 +233,10 @@ static int oplus_protection_probe(struct i2c_client *client,
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE_DATA))
 		return -EOPNOTSUPP;
 
+	if (!oplus_vooc_bus_get())
+		return -EPROBE_DEFER;
 	val = i2c_smbus_read_byte_data(client, SHORT_IC_CHIP_ID);
+	oplus_vooc_bus_put();
 	if (val < 0)
 		return val;
 	if ((val & 0xf0) < 0xd0)
@@ -175,6 +261,7 @@ static int oplus_protection_probe(struct i2c_client *client,
 	if (!chip->fcc || !chip->fv || !chip->disable)
 		return -EPROBE_DEFER;
 
+	mutex_init(&chip->lock);
 	i2c_set_clientdata(client, chip);
 	INIT_DELAYED_WORK(&chip->poll, oplus_protection_poll);
 	queue_delayed_work(system_freezable_wq, &chip->poll, 0);
