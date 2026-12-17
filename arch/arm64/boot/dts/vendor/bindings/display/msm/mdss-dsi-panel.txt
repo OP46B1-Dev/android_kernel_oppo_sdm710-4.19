@@ -456,6 +456,19 @@ Optional properties:
 					String that specifies the ctrl state for reading the panel status.
 					"dsi_lp_mode" = DSI low power mode
 					"dsi_hs_mode" = DSI high speed mode
+- qcom,mdss-dsi-hbm-enabled:		Boolean. Expose the HBM enum property on a
+					DCS backlight connector. Values are Off (0),
+					Sunlight (1) and Fingerprint (2). Sunlight
+					is suppressed in low power modes. Userspace
+					supplies the fingerprint illumination layer.
+					Provide the following command streams in each
+					display timing. Each accepts a -state suffix
+					for dsi_lp_mode (default) or dsi_hs_mode.
+- qcom,mdss-dsi-normal-hbm-on-command:	Enable sunlight high brightness.
+- qcom,mdss-dsi-hbm-on-command:		Enable fingerprint high brightness.
+- qcom,mdss-dsi-hbm-off-command:		Disable high brightness in normal mode.
+- qcom,mdss-dsi-aod-hbm-on-command:	Enable fingerprint illumination in doze.
+- qcom,mdss-dsi-aod-hbm-off-command:	Restore panel doze brightness.
 - qcom,mdss-dsi-lp1-command:		An optional byte stream to request low
 					power mode on a panel
 - qcom,mdss-dsi-lp1-command-mode:	String that specifies the ctrl state for

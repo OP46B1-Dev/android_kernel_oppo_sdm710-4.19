@@ -190,6 +190,7 @@ struct dsi_display_ext_bridge {
  *				wait sequence.
  */
 struct dsi_display {
+	struct oplus_panel *oplus_panel;
 	struct platform_device *pdev;
 	struct drm_device *drm_dev;
 	struct drm_connector *drm_conn;

@@ -12,6 +12,7 @@
 #include "sde_connector.h"
 #include "msm_mmu.h"
 #include "dsi_display.h"
+#include "oplus_display_panel.h"
 #include "dsi_panel.h"
 #include "dsi_ctrl.h"
 #include "dsi_ctrl_hw.h"
@@ -197,7 +198,7 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	struct dsi_panel *panel;
 	u32 bl_scale, bl_scale_sv;
 	u64 bl_temp;
-	int rc = 0;
+	int rc = 0, clk_rc;
 
 	if (dsi_display == NULL || dsi_display->panel == NULL)
 		return -EINVAL;
@@ -233,12 +234,13 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	if (rc)
 		DSI_ERR("unable to set backlight\n");
 
-	rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
+	clk_rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
 			DSI_CORE_CLK, DSI_CLK_OFF);
-	if (rc) {
+	if (clk_rc) {
 		DSI_ERR("[%s] failed to disable DSI core clocks, rc=%d\n",
-		       dsi_display->name, rc);
-		goto error;
+		       dsi_display->name, clk_rc);
+		if (!rc)
+			rc = clk_rc;
 	}
 
 error:
@@ -1073,8 +1075,10 @@ int dsi_display_set_power(struct drm_connector *connector,
 	DSI_DEBUG("Power mode transition from %d to %d %s",
 			display->panel->power_mode, power_mode,
 			rc ? "failed" : "successful");
-	if (!rc)
+	if (!rc) {
 		display->panel->power_mode = power_mode;
+		oplus_display_power_mode(display, power_mode);
+	}
 
 	return rc;
 }
@@ -5210,6 +5214,10 @@ static int dsi_display_bind(struct device *dev,
 	/* register te irq handler */
 	dsi_display_register_te_irq(display);
 
+	if (display->panel->bl_config.hbm_enabled &&
+	    oplus_display_register(display))
+		DSI_WARN("Failed to register Oplus panel controls\n");
+
 	goto error;
 
 error_host_deinit:
@@ -5254,6 +5262,8 @@ static void dsi_display_unbind(struct device *dev,
 		DSI_ERR("invalid display\n");
 		return;
 	}
+
+	oplus_display_unregister(display);
 
 	mutex_lock(&display->display_lock);
 
