@@ -1,6 +1,5 @@
 /************************************************************************************
 ** Copyright (C), 2008-2018, OPPO Mobile Comm Corp., Ltd
-** VENDOR_EDIT
 ** File: oppo_motor.h
 **
 ** Description:
@@ -312,6 +311,7 @@ struct oppo_motor_chip {
 	struct hrtimer speed_down_timer;
 	struct hrtimer force_move_timer;
 	struct alarm reset_timer;
+	struct drm_panel *panel;
 	struct notifier_block fb_notify;
 	struct oppo_dhall_operations *dhall_ops;
 	struct oppo_motor_operations *motor_ops;
@@ -380,6 +380,7 @@ struct oppo_motor_chip {
 	int		retard_range;
 	int		retard_range_end;
 	unsigned int	free_fall_gpio;
+	bool free_fall_wake;
 	uint8_t		*up_data_buf;
 	uint8_t		*down_data_buf;
 	short	run_check_hall0;

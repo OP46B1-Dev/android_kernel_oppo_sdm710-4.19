@@ -1,32 +1,18 @@
 menuconfig OPPO_MOTOR
-	bool "OPPO motor control system"
-	depends on I2C
+	bool "OPPO pop-up camera motor"
+	depends on I2C=y && PWM && GPIOLIB && INPUT && OF
+	depends on OPLUS_PROJECTINFO && OPLUS_OPROJECT && DRM_PANEL
 	select REGMAP_I2C
 	help
-	  Say Y here to enable OPPO motor control system support
+	  Use the STSPIN220 stepper and two M1120 Hall sensors on the
+	  OPPO Reno to control the pop-up camera and retract it on a fall.
 
 if OPPO_MOTOR
 
-config CAMERA_MOTOR_DRV8834
-	tristate "CAMERA MOTOR DRV8834 Controler"
-	default n
-	help
-	  Say Y here to enable DRV8834.
-
-config DIGITAL_HALL_M1120
-	tristate "digital hall m1120 Controler"
-	default n
-	help
-	  Say Y here to enable m1120.
-
 config MOTOR_DETECT_QOS
-	bool "OPPO motor detect position update qos"
-	help
-	  Say Y here if you want to update qos value in position detect.
+	bool "Request low latency while tracking camera travel"
 
 config MOTOR_CLASS_INTERFACE
-	bool "OPPO motor class interface"
-	help
-	  Say Y here if you want to using motor class interface
+	bool "Expose motor controls through the motor class"
 
-endif #OPPO_CHARGER
+endif
