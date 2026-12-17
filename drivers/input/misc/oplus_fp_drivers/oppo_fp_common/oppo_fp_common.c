@@ -5,7 +5,7 @@
 
 #include <linux/module.h>
 #include <linux/proc_fs.h>
-#include <soc/oppo/oppo_project.h>
+#include <soc/oplus/system/oplus_project.h>
 #include <linux/slab.h>
 #include <linux/seq_file.h>
 #include <linux/fs.h>
@@ -17,14 +17,7 @@
 #include "../include/oppo_fp_common.h"
 extern char *saved_command_line;
 
-#if defined(MTK_PLATFORM)
-// #include <sec_boot_lib.h>
 #include <linux/uaccess.h>
-#elif defined(QCOM_PLATFORM)
-#include <linux/uaccess.h>
-#else
-#include <soc/qcom/smem.h>
-#endif
 
 #define FP_GPIO_PREFIX_NODE    "oplus,fp_gpio_"
 #define FP_GPIO_NUM_NODE       "oplus,fp_gpio_num"
@@ -184,9 +177,13 @@ static int fp_gpio_parse_parent_dts(struct fp_data *fp_data)
             fp_data->gpio_index[fp_id_index] = of_get_named_gpio(np, fp_gpio_current_node, 0);
             if (fp_data->gpio_index[fp_id_index] < 0) {
                 dev_err(fp_data->dev, "the param %s is not found !\n", fp_gpio_current_node);
-                ret = -FP_ERROR_GENERAL;
+                ret = fp_data->gpio_index[fp_id_index];
                 goto exit;
             }
+	    ret = devm_gpio_request_one(dev, fp_data->gpio_index[fp_id_index],
+					GPIOF_IN, "fp_id");
+	    if (ret)
+		return ret;
             fp_data->fp_id[fp_id_index] = gpio_get_value(fp_data->gpio_index[fp_id_index]);
             dev_info(fp_data->dev, "gpio_index: %d,fp_id: %d\n", fp_data->gpio_index[fp_id_index], fp_data->fp_id[fp_id_index]);
         }
@@ -242,22 +239,22 @@ static struct file_operations fp_id_node_ctrl = {
     .write = fp_id_node_write,
 };
 
-void opticalfp_irq_handler_register(opticalfp_handler handler) {
-    if (handler) {
-        mutex_lock(&opticalfp_handler_lock);
-        g_opticalfp_irq_handler = handler;
-        mutex_unlock(&opticalfp_handler_lock);
-    } else {
-        pr_err("%s handler is NULL", __func__);
-    }
+void opticalfp_irq_handler_register(opticalfp_handler handler)
+{
+	mutex_lock(&opticalfp_handler_lock);
+	g_opticalfp_irq_handler = handler;
+	mutex_unlock(&opticalfp_handler_lock);
 }
 
-int opticalfp_irq_handler(struct fp_underscreen_info* tp_info) {
-    if (g_opticalfp_irq_handler) {
-        return g_opticalfp_irq_handler(tp_info);
-    } else {
-        return FP_UNKNOWN;
-    }
+int opticalfp_irq_handler(struct fp_underscreen_info *tp_info)
+{
+	int ret = FP_UNKNOWN;
+
+	mutex_lock(&opticalfp_handler_lock);
+	if (g_opticalfp_irq_handler)
+		ret = g_opticalfp_irq_handler(tp_info);
+	mutex_unlock(&opticalfp_handler_lock);
+	return ret;
 }
 EXPORT_SYMBOL(opticalfp_irq_handler);
 
@@ -353,6 +350,7 @@ static int fp_gpio_parse_child_dts(struct fp_data *fp_data)
 
     return FP_OK;
 exit :
+    of_node_put(child);
     return ret;
 }
 
@@ -360,7 +358,7 @@ static int fp_register_proc_fs(void)
 {
     int ret = FP_OK;
     /*  make the proc /proc/fp_id  */
-    fp_id_dir = proc_create(fp_id_name, 0666, NULL, &fp_id_node_ctrl);
+    fp_id_dir = proc_create(fp_id_name, 0444, NULL, &fp_id_node_ctrl);
     if (fp_id_dir == NULL) {
         ret = -FP_ERROR_GENERAL;
         goto exit;
@@ -456,7 +454,6 @@ static int oppo_fp_common_probe(struct platform_device *fp_dev)
     }
 
     fp_data->dev = dev;
-    fp_data_ptr = fp_data;
 
     //add to get the parent dts oppo_fp_common
     ret = fp_gpio_parse_parent_dts(fp_data);
@@ -480,6 +477,7 @@ static int oppo_fp_common_probe(struct platform_device *fp_dev)
         goto exit;
     }
 
+    fp_data_ptr = fp_data;
     return FP_OK;
 
 exit:
@@ -502,7 +500,10 @@ exit:
 
 static int oppo_fp_common_remove(struct platform_device *pdev)
 {
-    return FP_OK;
+	proc_remove(fp_id_dir);
+	proc_remove(lcd_type_dir);
+	fp_data_ptr = NULL;
+	return 0;
 }
 
 static struct of_device_id oppo_fp_common_match_table[] = {
@@ -515,6 +516,7 @@ static struct platform_driver oppo_fp_common_driver = {
     .remove = oppo_fp_common_remove,
     .driver = {
         .name = "oppo_fp_common",
+	.suppress_bind_attrs = true,
         .owner = THIS_MODULE,
         .of_match_table = oppo_fp_common_match_table,
     },

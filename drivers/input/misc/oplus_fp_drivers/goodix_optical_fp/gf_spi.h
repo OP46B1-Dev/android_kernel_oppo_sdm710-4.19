@@ -130,6 +130,9 @@ enum NETLINK_CMD {
 
 
 struct gf_dev {
+	struct drm_panel *panel;
+	struct gpio_desc *reset;
+	struct regulator *ldo;
 	dev_t devt;
 	struct list_head device_entry;
 #if defined(USE_SPI_BUS)
@@ -158,7 +161,7 @@ struct gf_dev {
 	struct fasync_struct *async;
 #endif
 	struct notifier_block notifier;
-	char device_available;
+	bool device_available;
 	char fb_black;
 
     /* jinrong add for power */
@@ -170,21 +173,16 @@ struct gf_dev {
 
 
 int gf_parse_dts(struct gf_dev* gf_dev);
-void gf_cleanup(struct gf_dev *gf_dev);
 
 int gf_power_on(struct gf_dev *gf_dev);
 int gf_power_off(struct gf_dev *gf_dev);
 
 int gf_hw_reset(struct gf_dev *gf_dev, unsigned int delay_ms);
-int gf_irq_num(struct gf_dev *gf_dev);
 int gf_power_reset(struct gf_dev *gf_dev);
 
 void sendnlmsg(char *msg);
 int netlink_init(void);
 void netlink_exit(void);
 
-void gf_cleanup_pwr_list(struct gf_dev* gf_dev);
-int gf_parse_pwr_list(struct gf_dev* gf_dev);
-int gf_parse_ftm_poweroff_flag(struct gf_dev* gf_dev);
 
 #endif /*__GF_SPI_H*/
