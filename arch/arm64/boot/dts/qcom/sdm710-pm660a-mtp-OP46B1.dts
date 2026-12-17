@@ -8,6 +8,7 @@
 #include <dt-bindings/clock/qcom,camcc-sdm845.h>
 #include <dt-bindings/clock/qcom,rpmh.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/iio/qcom,spmi-vadc.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
@@ -181,6 +182,31 @@
 
 &int_codec {
 	/delete-property/ qcom,ext-disp-audio-rx;
+};
+
+&pil_modem {
+	qcom,smem-id = <421>;
+};
+
+&soc {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	devinfo {
+		compatible = "oplus-devinfo";
+		io-channels = <&pm660_vadc VADC_P_MUX4_1_1>;
+		io-channel-names = "sub_adc_gpio3";
+		pinctrl-names = "default";
+		pinctrl-0 = <&sub_mainboard_active>;
+		oplus,panel-model = "AMS641RW01";
+		oplus,panel-vendor = "samsung1024";
+	};
+
+	project@78019c {
+		compatible = "oplus,sdm710-project";
+		reg = <0x78019c 0x4>, <0x780350 0x4>;
+		reg-names = "anti-rollback", "secure-boot";
+	};
 };
 
 &usb0 {
@@ -371,6 +397,19 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&nfc_irq_default &nfc_control_default
 			     &nfc_clk_default>;
+	};
+};
+
+&pm660_vadc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@13 {
+		reg = <VADC_P_MUX4_1_1>;
+		label = "sub_board_id";
+		qcom,pre-scaling = <1 1>;
+		qcom,decimation = <1024>;
+		qcom,hw-settle-time = <200>;
 	};
 };
 
@@ -938,5 +977,15 @@
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
 		clock-rates = <24000000>;
+	};
+};
+
+&pm660_gpios {
+	sub_mainboard_active: sub-mainboard-active {
+		pins = "gpio3";
+		function = "func1";
+		qcom,drive-strength = <2>;
+		power-source = <0>;
+		bias-disable;
 	};
 };
