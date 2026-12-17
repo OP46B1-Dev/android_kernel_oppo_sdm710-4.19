@@ -1,12 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2018-2020 Oplus. All rights reserved.
 
-#ifdef OPLUS_FEATURE_TP_BASIC
-
-config TOUCHPANEL_SYNAPTICS_S3706
-#	default y
-	bool "TP Synaptics_S3508 IC enable or not for OPPO"
-	---help---
-	say Y to enable driver for Touchpanel useing synaptics s3706
-	say Y to enable driver for Touchpanel useing synaptics s3706
-	
-#endif
-
+config TOUCHSCREEN_SYNAPTICS_S3706
+	bool "Synaptics S3706 I2C touchscreen"
+	help
+	  Enable the Synaptics S3706 controller used on the OPPO Reno.

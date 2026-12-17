@@ -1,9 +1,4 @@
-#
-# Makefile for the touchscreen drivers.
-#
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2018-2020 Oplus. All rights reserved.
 
-# Each configuration option enables a list of files.
-
-obj-$(CONFIG_TOUCHPANEL_OPPO) += touch_interfaces.o
-
-#endif
+obj-$(CONFIG_TOUCHSCREEN_OPLUS) += touch_interfaces.o
