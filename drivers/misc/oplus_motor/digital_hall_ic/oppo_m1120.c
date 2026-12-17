@@ -1,6 +1,5 @@
 /************************************************************************************
 ** Copyright (C), 2008-2017, OPPO Mobile Comm Corp., Ltd
-** VENDOR_EDIT
 ** File: oppo_m1120.c
 **
 ** Description:
@@ -408,7 +407,9 @@ static int m1120_set_power(struct oppo_dhall_chip *chip, bool on)
 	}
 
 	if (on) {
-		m1120_set_power_gpio_up(chip);
+		/* Both M1120s share the power pulse on GPIO65. */
+		if (!chip->id)
+			m1120_set_power_gpio_up(chip);
 
 		if (regulator_count_voltages(chip->power_2v8) > 0) {
 			ret = regulator_set_voltage(chip->power_2v8, 2856000, 3104000);
@@ -445,7 +446,8 @@ static int m1120_set_power(struct oppo_dhall_chip *chip, bool on)
 
 		/*should enable the 1v8 power*/
 		msleep(5);
-		m1120_set_power_gpio_down(chip);
+		if (!chip->id)
+			m1120_set_power_gpio_down(chip);
 
 		ret = regulator_enable(chip->power_1v8);
 
@@ -461,7 +463,6 @@ static int m1120_set_power(struct oppo_dhall_chip *chip, bool on)
 
 		if (ret) {
 			MOTOR_LOG("Regulator vcc_i2c disable failed ret=%d\n", ret);
-			ret = regulator_enable(chip->power_2v8);
 			return ret;
 		}
 
@@ -576,33 +577,12 @@ static int m1120_set_operation_mode(struct oppo_dhall_chip *chip, int mode)
 }
 
 /* functions for interrupt handler */
-static irqreturn_t m1120_irq0_handler(int irq, void *dev_id)
+static irqreturn_t m1120_irq_handler(int irq, void *data)
 {
-	MOTOR_LOG("call \n");
+	struct oppo_dhall_chip *chip = data;
 
-	if (!g_chip[DHALL_0]) {
-		MOTOR_LOG("g_chip NULL \n");
-		return -EINVAL;
-	}
-
-	disable_irq_nosync(g_chip[DHALL_0]->irq);
-	oppo_dhall_irq_handler(DHALL_0);
-
-	return IRQ_HANDLED;
-}
-
-static irqreturn_t m1120_irq1_handler(int irq, void *dev_id)
-{
-	MOTOR_LOG("call \n");
-
-	if (!g_chip[DHALL_1]) {
-		MOTOR_LOG("g_chip NULL \n");
-		return -EINVAL;
-	}
-
-	disable_irq_nosync(g_chip[DHALL_1]->irq);
-	oppo_dhall_irq_handler(DHALL_1);
-
+	disable_irq_nosync(irq);
+	oppo_dhall_irq_handler(chip->id);
 	return IRQ_HANDLED;
 }
 
@@ -612,7 +592,8 @@ int m1120_setup_eint(struct oppo_dhall_chip *chip)
 
 	if (gpio_is_valid(chip->irq_gpio)) {
 		if (chip->id < DHALL_NUM) {
-			ret = gpio_request(chip->irq_gpio, dhall_irq_name[chip->id]);
+			ret = devm_gpio_request(&chip->client->dev, chip->irq_gpio,
+						dhall_irq_name[chip->id]);
 
 			if (ret) {
 				MOTOR_LOG("unable to request gpio [%d]\n", chip->irq_gpio);
@@ -620,10 +601,14 @@ int m1120_setup_eint(struct oppo_dhall_chip *chip)
 			}
 
 			ret = gpio_direction_input(chip->irq_gpio);
+			if (ret)
+				return ret;
 
 			msleep(50);
 
 			chip->irq = gpio_to_irq(chip->irq_gpio);
+			if (chip->irq < 0)
+				return chip->irq;
 
 		} else {
 			MOTOR_ERR("hall id is invalid %d.\n", chip->id);
@@ -642,81 +627,51 @@ int m1120_setup_eint(struct oppo_dhall_chip *chip)
 
 static int m1120_set_detection_mode(unsigned int id, u8 mode)
 {
-	u8 data = 0;
-	int err = 0;
+	struct oppo_dhall_chip *chip;
+	bool enable = mode == DETECTION_MODE_INTERRUPT;
+	u8 data;
+	int ret;
 
-	if ((id >= DHALL_NUM) || (g_chip[id] == NULL)) {
-		MOTOR_LOG("g_chip NULL \n");
+	if (id >= DHALL_NUM || !g_chip[id])
 		return -EINVAL;
+
+	chip = g_chip[id];
+	if (enable == chip->irq_enabled)
+		return 0;
+
+	data = chip->reg.map.intsrs;
+	if (enable)
+		data |= M1120_DETECTION_MODE_INTERRUPT;
+	else
+		data &= ~M1120_DETECTION_MODE_INTERRUPT;
+
+	ret = m1120_i2c_write_block(chip, M1120_REG_INTSRS, &data, 1);
+	if (!enable) {
+		if (chip->irq_wake)
+			disable_irq_wake(chip->irq);
+		free_irq(chip->irq, chip);
+		chip->irq_enabled = false;
+		chip->irq_wake = false;
+		return ret < 0 ? ret : 0;
 	}
+	if (ret < 0)
+		return ret;
 
-	MOTOR_LOG("m1120 detection mode : %s\n", (mode == 0) ? "POLLING" : "INTERRUPT");
+	ret = m1120_clear_interrupt(chip);
+	if (ret < 0)
+		return ret;
 
-	if (mode & DETECTION_MODE_INTERRUPT) { /*interrupt mode*/
-		if (!g_chip[id]->irq_enabled) {
-			data = g_chip[id]->reg.map.intsrs | M1120_DETECTION_MODE_INTERRUPT;
+	/* The motor driver starts both lines once the pair is ready. */
+	irq_set_status_flags(chip->irq, IRQ_NOAUTOEN);
+	ret = request_threaded_irq(chip->irq, NULL, m1120_irq_handler,
+				   IRQF_TRIGGER_LOW | IRQF_ONESHOT,
+				   dhall_irq_name[id], chip);
+	irq_clear_status_flags(chip->irq, IRQ_NOAUTOEN);
+	if (ret)
+		return ret;
 
-			err = m1120_i2c_write_block(g_chip[id], M1120_REG_INTSRS, &data, 1);
-
-			if (err < 0) {
-				MOTOR_ERR("config interupt fail %d \n", err);
-				return err;
-			}
-
-			err = m1120_clear_interrupt(g_chip[id]);
-
-			if (err < 0) {
-				MOTOR_ERR("clear interupt fail %d \n", err);
-				return err;
-			}
-
-			/* requst irq */
-			if (id == 0 && g_chip[id]->irq > 0) {
-				if ((err = request_threaded_irq(g_chip[id]->irq, NULL,
-								&m1120_irq0_handler,
-								IRQ_TYPE_LEVEL_LOW | IRQF_ONESHOT,
-								"m1120_0", (void *)g_chip[id]->client)) < 0) {
-					MOTOR_ERR("IRQ LINE NOT AVAILABLE!!\n");
-					return -EINVAL;
-				}
-
-			} else if (id == 1 && g_chip[id]->irq > 0) {
-				if ((err = request_threaded_irq(g_chip[id]->irq, NULL,
-								&m1120_irq1_handler,
-								IRQ_TYPE_LEVEL_LOW | IRQF_ONESHOT,
-								"m1120_1", (void *)g_chip[id]->client)) < 0) {
-					MOTOR_ERR("IRQ LINE NOT AVAILABLE!!\n");
-					return -EINVAL;
-				}
-
-			} else {
-				MOTOR_ERR("IRQ LINE NOT AVAILABLE!! id:%d \n", id);
-				return -EINVAL;
-			}
-
-			irq_set_irq_wake(g_chip[id]->irq, 1);
-
-			g_chip[id]->irq_enabled = 1;
-		}
-
-	} else { /* polling mode*/
-		if (g_chip[id]->irq_enabled) {
-			data = g_chip[id]->reg.map.intsrs & (0xFF - M1120_DETECTION_MODE_INTERRUPT);
-
-			err = m1120_i2c_write_block(g_chip[id], M1120_REG_INTSRS, &data, 1);
-
-			if (err < 0) {
-				MOTOR_ERR("config interupt fail %d \n", err);
-				return err;
-			}
-
-			disable_irq(g_chip[id]->irq);
-			free_irq(g_chip[id]->irq, NULL);
-
-			g_chip[id]->irq_enabled = 0;
-		}
-	}
-
+	chip->irq_enabled = true;
+	chip->irq_wake = !enable_irq_wake(chip->irq);
 	return 0;
 }
 
@@ -889,7 +844,7 @@ static int m1120_reset_device(struct oppo_dhall_chip *chip)
 	return err;
 }
 
-static void m1120_parse_dts(struct oppo_dhall_chip *chip)
+static int m1120_parse_dts(struct oppo_dhall_chip *chip)
 {
 	struct device_node *np = NULL;
 	int rc = 0;
@@ -899,20 +854,9 @@ static void m1120_parse_dts(struct oppo_dhall_chip *chip)
 
 	np = chip->client->dev.of_node;
 
-	of_property_read_u32(np, "dhall,id", &chip->id);
-
-	chip->power_gpio = of_get_named_gpio(np, "qcom,hall-power-gpio", 0);
-
-	if (!gpio_is_valid(chip->power_gpio)) {
-		MOTOR_LOG("qcom,hall-power-gpio gpio not specified\n");
-
-	} else {
-		rc = gpio_request(chip->power_gpio, "hall-power-gpio");
-
-		if (rc) {
-			MOTOR_LOG("request hall-power gpio failed, rc=%d\n", rc);
-		}
-	}
+	rc = of_property_read_u32(np, "dhall,id", &chip->id);
+	if (rc || chip->id >= DHALL_NUM)
+		return -EINVAL;
 
 	rc = of_property_read_u32(np, "data-range", &data_range);
 
@@ -926,37 +870,27 @@ static void m1120_parse_dts(struct oppo_dhall_chip *chip)
 		MOTOR_LOG("data-range is 0x%x\n", chip->reg.map.range);
 	}
 
-	chip->irq_gpio = of_get_named_gpio(np, "dhall,irq-gpio", 0);
-
-	chip->power_2v8 = regulator_get(&chip->client->dev, "vdd_2v8");
-
-	if (IS_ERR_OR_NULL(chip->power_2v8)) {
-		MOTOR_ERR("Regulator get failed vdd_2v8\n");
-	}
-
-	chip->power_1v8 = regulator_get(&chip->client->dev, "vcc_1v8");
-
-	if (IS_ERR_OR_NULL(chip->power_1v8)) {
-		MOTOR_ERR("Regulator get failed vcc_1v8\n");
-	}
-
+	rc = of_get_named_gpio(np, "dhall,irq-gpio", 0);
+	if (rc < 0)
+		return rc;
+	chip->irq_gpio = rc;
+	chip->power_2v8 = devm_regulator_get(&chip->client->dev, "vdd_2v8");
+	if (IS_ERR(chip->power_2v8))
+		return PTR_ERR(chip->power_2v8);
+	chip->power_1v8 = devm_regulator_get(&chip->client->dev, "vcc_1v8");
+	if (IS_ERR(chip->power_1v8))
+		return PTR_ERR(chip->power_1v8);
 	chip->pctrl = devm_pinctrl_get(&chip->client->dev);
-
-	if (IS_ERR_OR_NULL(chip->pctrl)) {
-		MOTOR_ERR("failed to get pinctrl\n");
-		return;
-	}
-
-	snprintf(hall_intr_name, 32, "hall%d_interrupt_input", chip->id);
+	if (IS_ERR(chip->pctrl))
+		return PTR_ERR(chip->pctrl);
+	snprintf(hall_intr_name, sizeof(hall_intr_name),
+		 "hall%d_interrupt_input", chip->id);
 	chip->irq_state = pinctrl_lookup_state(chip->pctrl, hall_intr_name);
-
-	if (IS_ERR_OR_NULL(chip->irq_state)) {
-		rc = PTR_ERR(chip->irq_state);
-		MOTOR_ERR("pinctrl_lookup_state, err:%d\n", rc);
-
-	} else {
-		pinctrl_select_state(chip->pctrl, chip->irq_state);
-	}
+	if (IS_ERR(chip->irq_state))
+		return PTR_ERR(chip->irq_state);
+	rc = pinctrl_select_state(chip->pctrl, chip->irq_state);
+	if (rc)
+		return rc;
 
 	chip->enable_hidden = of_property_read_bool(np, "hall,bias_support");
 
@@ -970,9 +904,10 @@ static void m1120_parse_dts(struct oppo_dhall_chip *chip)
 			chip->bias_ratio = value;
 		}
 	}
-};
+	return 0;
+}
 
-struct oppo_dhall_operations  m1120_ops = {
+static struct oppo_dhall_operations m1120_ops = {
 	.get_data  = m1120_get_data,
 	.enable_irq = m1120_enable_irq,
 	.clear_irq = m1120_clear_irq,
@@ -1008,11 +943,15 @@ static int m1120_i2c_probe(struct i2c_client *client,
 
 	chip->client = client;
 
-	m1120_parse_dts(chip);
+	err = m1120_parse_dts(chip);
+	if (err)
+		return err;
 
 	oppo_m1120_reconfig(chip);
 
-	m1120_set_power(chip, 1);
+	err = m1120_set_power(chip, true);
+	if (err)
+		return err;
 
 	dev_id = m1120_get_id(chip);
 
@@ -1030,33 +969,33 @@ static int m1120_i2c_probe(struct i2c_client *client,
 	}
 
 	err = m1120_setup_eint(chip);
-
-	if (err < 0) {
-		MOTOR_ERR("m1120_setup_eint failed, %d\n", chip->id);
-	}
-
-	oppo_register_dhall("m1120", &m1120_ops);
-
-	if (chip->id < DHALL_NUM) {
-		g_chip[chip->id] = chip;
-		MOTOR_LOG("dhall id[%d], client addr [0x%02x]\n", chip->id, client->addr);
-
-	} else {
-		MOTOR_ERR("dhall id[%d] >= DHALL_NUM[%d],fail!\n", chip->id, DHALL_NUM);
+	if (err)
 		goto fail;
+
+	i2c_set_clientdata(client, chip);
+	g_chip[chip->id] = chip;
+	/* Publish the pair only after both ends of travel can be read. */
+	if (g_chip[DHALL_0] && g_chip[DHALL_1]) {
+		err = oppo_register_dhall("m1120", &m1120_ops);
+		if (err) {
+			g_chip[chip->id] = NULL;
+			goto fail;
+		}
 	}
 
-	MOTOR_LOG("success. \n");
 	return 0;
 fail:
-	MOTOR_LOG("fail. \n");
-	devm_kfree(&client->dev, chip);
-	return -ENXIO;
+	m1120_set_power(chip, false);
+	return err ?: -ENODEV;
 }
 
 static int m1120_i2c_remove(struct i2c_client *client)
 {
-	return 0;
+	struct oppo_dhall_chip *chip = i2c_get_clientdata(client);
+
+	m1120_set_detection_mode(chip->id, DETECTION_MODE_POLLING);
+	g_chip[chip->id] = NULL;
+	return m1120_set_power(chip, false);
 }
 
 static int m1120_i2c_suspend(struct device *dev)
@@ -1088,6 +1027,7 @@ static const struct dev_pm_ops m1120_pm_ops = {
 static struct i2c_driver m1120_i2c_driver = {
 	.driver = {
 		.name	= "dhall-m1120",
+		.suppress_bind_attrs = true,
 		.of_match_table =  m1120_match,
 		.pm = &m1120_pm_ops,
 	},
@@ -1099,8 +1039,7 @@ static struct i2c_driver m1120_i2c_driver = {
 static int __init m1120_init(void)
 {
 	MOTOR_LOG("call\n");
-	i2c_add_driver(&m1120_i2c_driver);
-	return 0;
+	return i2c_add_driver(&m1120_i2c_driver);
 }
 
 static void __exit m1120_exit(void)
@@ -1114,4 +1053,3 @@ module_exit(m1120_exit);
 MODULE_DESCRIPTION("M1120 hallswitch driver");
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("mofei@oppo.com");
-
