@@ -1,6 +1,5 @@
 /************************************************************************************
 ** Copyright (C), 2008-2018, OPPO Mobile Comm Corp., Ltd
-** VENDOR_EDIT
 ** File: oppo_motor.c
 **
 ** Description:
@@ -33,11 +32,8 @@
 #include <linux/proc_fs.h>
 #include <linux/hrtimer.h>
 #include <linux/notifier.h>
-#include <linux/fb.h>
+#include <drm/drm_panel.h>
 #include <linux/sysfs.h>
-#ifdef CONFIG_DRM_MSM
-#include <linux/msm_drm_notify.h>
-#endif
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
 #include <linux/string.h>
@@ -100,7 +96,7 @@ __attribute__((weak)) int check_charge_temp(int *temp)
 
 static int oppo_motor_get_speed(int index, unsigned int *speed)
 {
-	if (index < sizeof(support_speeds) / sizeof(support_speeds[0])) {
+	if (index >= 0 && index < ARRAY_SIZE(support_speeds)) {
 		*speed = support_speeds[index];
 		return 0;
 	}
@@ -145,9 +141,7 @@ int oppo_unregister_dhall(const char *name)
 		if (!strcmp(g_chip->info.d_name, name)) {
 			g_chip->dhall_ops = NULL;
 			g_chip->info.d_name = NULL;
-			kfree(g_chip);
-			g_chip = NULL;
-			MOTOR_ERR("success \n");
+			MOTOR_DBG("unregistered\n");
 		}
 	}
 
@@ -192,9 +186,7 @@ int oppo_unregister_motor(const char *name)
 		if (!strcmp(g_chip->info.m_name, name)) {
 			g_chip->motor_ops = NULL;
 			g_chip->info.m_name = NULL;
-			kfree(g_chip);
-			g_chip = NULL;
-			MOTOR_ERR("success \n");
+			MOTOR_DBG("unregistered\n");
 		}
 	}
 
@@ -658,11 +650,7 @@ static void oppo_motor_awake_init(struct oppo_motor_chip *chip)
 		return;
 	}
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0))
-	wake_lock_init(&chip->suspend_lock, WAKE_LOCK_SUSPEND, "motor wakelock");
-#else
-	chip->suspend_ws = wakeup_source_register("motor wakelock");
-#endif
+	chip->suspend_ws = wakeup_source_register(chip->dev, "motor wakelock");
 }
 
 static void oppo_motor_set_awake(struct oppo_motor_chip *chip, int id ,
@@ -676,11 +664,7 @@ static void oppo_motor_set_awake(struct oppo_motor_chip *chip, int id ,
 
 	if (awake) {
 		if (!((wakelock_holder) & (1 << id)) && (!wakelock_holder)) {
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0))
-			wake_lock(&chip->suspend_lock);
-#else
 			__pm_stay_awake(chip->suspend_ws);
-#endif
 			MOTOR_LOG("wakelock hold\n");
 		}
 
@@ -690,11 +674,7 @@ static void oppo_motor_set_awake(struct oppo_motor_chip *chip, int id ,
 		wakelock_holder &= ~(1 << id);
 
 		if (!wakelock_holder) {
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0))
-			wake_unlock(&chip->suspend_lock);
-#else
 			__pm_relax(chip->suspend_ws);
-#endif
 			MOTOR_LOG("wakelock release\n");
 		}
 	}
@@ -1011,8 +991,6 @@ static void oppo_parameter_init(struct oppo_motor_chip *chip)
 
 	oppo_dhall_update_threshold(DHALL_0, DOWN_STATE, HALL_THRESH_HIGH);
 	oppo_dhall_update_threshold(DHALL_1, DOWN_STATE, HALL_THRESH_HIGH);
-	oppo_dhall_set_detection_mode(DHALL_0, DETECTION_MODE_INTERRUPT);
-	oppo_dhall_set_detection_mode(DHALL_1, DETECTION_MODE_INTERRUPT);
 
 	/* initailize pwm*/
 	oppo_motor_pwm_disable();
@@ -1187,17 +1165,7 @@ void oppo_motor_downward(enum start_mode mode)
 
 static irqreturn_t oppo_free_fall_detect_handler(int irq, void *dev_id)
 {
-	if (!g_chip) {
-		MOTOR_LOG("g_chip NULL \n");
-		return -EINVAL;
-	}
-
-	MOTOR_LOG("call \n");
-
-	disable_irq_nosync(g_chip->irq);
 	oppo_motor_downward(USER_START);
-	enable_irq(g_chip->irq);
-
 	return IRQ_HANDLED;
 }
 
@@ -1629,56 +1597,52 @@ static void oppo_motor_parse_dts(struct oppo_motor_chip *chip)
 		  chip->noise.hall1_weak);
 }
 
-static void oppo_motor_free_fall_register(struct oppo_motor_chip *chip)
+static int oppo_motor_free_fall_register(struct oppo_motor_chip *chip)
 {
-	struct device_node *np = NULL;
-	int rc = 0;
-	int ret = 0;
-	np = chip->dev->of_node;
+	struct device *dev = chip->dev;
+	int gpio, irq, ret;
 
-	if (IS_ERR_OR_NULL(chip->pctrl)) {
-		MOTOR_ERR("failed to get pinctrl\n");
-		return;
-	}
+	if (IS_ERR_OR_NULL(chip->pctrl))
+		return -ENODEV;
 
-	chip->free_fall_state = pinctrl_lookup_state(chip->pctrl, "free_fall_input");
+	chip->free_fall_state = pinctrl_lookup_state(chip->pctrl,
+						     "free_fall_input");
+	if (IS_ERR(chip->free_fall_state))
+		return PTR_ERR(chip->free_fall_state);
 
-	if (IS_ERR_OR_NULL(chip->free_fall_state)) {
-		rc = PTR_ERR(chip->free_fall_state);
-		MOTOR_ERR("pinctrl_lookup_state, err:%d\n", rc);
-		return;
-	}
+	ret = pinctrl_select_state(chip->pctrl, chip->free_fall_state);
+	if (ret)
+		return ret;
 
-	pinctrl_select_state(chip->pctrl, chip->free_fall_state);
+	gpio = of_get_named_gpio(dev->of_node, "motor,irq-gpio", 0);
+	if (gpio < 0)
+		return gpio;
 
-	chip->free_fall_gpio = of_get_named_gpio(np, "motor,irq-gpio", 0);
+	ret = devm_gpio_request_one(dev, gpio, GPIOF_IN, "motor-irq-gpio");
+	if (ret)
+		return ret;
 
-	if (!gpio_is_valid(chip->free_fall_gpio)) {
-		MOTOR_LOG("qcom,hall-power-gpio gpio not specified\n");
+	msleep(50);
+	irq = gpio_to_irq(gpio);
+	if (irq < 0)
+		return irq;
 
-	} else {
-		rc = gpio_request(chip->free_fall_gpio, "motor-irq-gpio");
+	ret = devm_request_threaded_irq(dev, irq, NULL,
+					oppo_free_fall_detect_handler,
+					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
+					"free_fall", chip);
+	if (ret)
+		return ret;
 
-		if (rc) {
-			MOTOR_LOG("request free_fall_gpio gpio failed, rc=%d\n", rc);
-		}
+	chip->irq = irq;
+	ret = enable_irq_wake(irq);
+	if (ret)
+		dev_warn(dev, "Cannot wake on free fall: %d\n", ret);
+	else
+		chip->free_fall_wake = true;
+	chip->free_fall_gpio = gpio;
 
-		rc = gpio_direction_input(chip->free_fall_gpio);
-		msleep(50);
-		chip->irq = gpio_to_irq(chip->free_fall_gpio);
-
-		ret = request_threaded_irq(chip->irq, NULL, &oppo_free_fall_detect_handler,
-					   IRQ_TYPE_EDGE_RISING | IRQF_ONESHOT, "free_fall", NULL);
-
-		if (ret < 0) {
-			MOTOR_ERR("IRQ LINE NOT AVAILABLE ret %d!!\n", ret);
-			return;
-		}
-
-		irq_set_irq_wake(chip->irq, 1);
-	}
-
-	MOTOR_ERR("GPIO %d irq:%d \n", chip->free_fall_gpio, chip->irq);
+	return 0;
 }
 
 static enum hrtimer_restart motor_stop_timer_func(struct hrtimer *hrtimer)
@@ -1745,57 +1709,17 @@ static void oppo_motor_irq_monitor(struct oppo_motor_chip *chip)
 	}
 }
 
-#ifdef CONFIG_DRM_MSM
-static int fb_notifier_callback(struct notifier_block *nb, unsigned long event,
-				void *data)
+static int motor_panel_event(struct notifier_block *nb, unsigned long event,
+			     void *data)
 {
-	int blank;
-	struct msm_drm_notifier *evdata = data;
+	struct drm_panel_notifier *ev = data;
 
-	if (!g_chip) {
-		return 0;
-	}
+	if (event == DRM_PANEL_EARLY_EVENT_BLANK && ev && ev->data &&
+	    *(int *)ev->data == DRM_PANEL_BLANK_UNBLANK)
+		oppo_motor_set_power(WAKE_ACTIVE, MOTOR_POWER_IGNORE);
 
-	if (!evdata || (evdata->id != 0)) {
-		return 0;
-	}
-
-	if (event == MSM_DRM_EARLY_EVENT_BLANK) {
-		blank = *(int *)(evdata->data);
-
-		if (blank == MSM_DRM_BLANK_UNBLANK) {
-			MOTOR_LOG("blank %d event %ld\n", blank, event);
-			oppo_motor_set_power(WAKE_ACTIVE, MOTOR_POWER_IGNORE);
-		}
-	}
-
-	return 0;
+	return NOTIFY_OK;
 }
-#else
-static int fb_notifier_callback(struct notifier_block *nb, unsigned long event,
-				void *data)
-{
-	int blank;
-	struct fb_event *evdata = data;
-
-	if (!g_chip) {
-		return 0;
-	}
-
-	if (evdata && evdata->data) {
-		if (event == FB_EARLY_EVENT_BLANK) {
-			blank = *(int *)evdata->data;
-
-			if (blank == FB_BLANK_UNBLANK) {
-				MOTOR_LOG("blank %d event %ld\n", blank, event);
-				oppo_motor_set_power(WAKE_ACTIVE, MOTOR_POWER_IGNORE);
-			}
-		}
-	}
-
-	return 0;
-}
-#endif /*CONFIG_DRM_MSM*/
 
 static ktime_t motor_cal_timer(int pwm, int speed)
 {
@@ -2900,8 +2824,6 @@ static ssize_t	motor_all_config_show(struct class *class,
 static ssize_t	motor_position_show(struct class *class,
 				    struct class_attribute *attr, char *buf)
 {
-	int config[6] = {0};
-
 	if (!g_chip) {
 		MOTOR_ERR("g_chip null\n");
 		return snprintf(buf, PAGE_SIZE, "%d\n", 0);
@@ -3562,56 +3484,92 @@ static ssize_t small_irq_later_speed_down_store(struct class *class,
 	return count;
 }
 #ifdef CONFIG_MOTOR_CLASS_INTERFACE
-static struct class_attribute motor_class_attrs[] = {
-	__ATTR(direction, S_IRUGO | S_IWUSR, motor_direction_show,
-		   motor_direction_store),
-	__ATTR(speed,   S_IRUGO | S_IWUSR, motor_speed_show,
-		   motor_speed_store),
-	__ATTR(mode,	S_IRUGO | S_IWUSR, motor_mode_show, motor_mode_store),
-	__ATTR(enable,  S_IRUGO | S_IWUSR, NULL, motor_enable_store),
-	__ATTR(move_state,	  S_IRUGO | S_IWUSR, motor_move_state_show,
-		   NULL),
-	__ATTR(config,   S_IRUGO | S_IWUSR, motor_all_config_show, NULL),
-	__ATTR(stop_range,	 S_IRUGO | S_IWUSR, dhall_stop_range_show,
-		   dhall_stop_range_store),
-	__ATTR(distance,	 S_IRUGO | S_IWUSR, NULL, dhall_distance_store),
-	__ATTR(sw_switch,	 S_IRUGO | S_IWUSR, motor_sw_switch_show,
-		   motor_sw_switch_store),
-	__ATTR(position,   S_IRUGO | S_IWUSR, motor_position_show, NULL),
-	__ATTR(manual2auto_switch,	 S_IRUGO | S_IWUSR,
-		   motor_manual2auto_switch_show, motor_manual2auto_switch_store),
-	__ATTR(motor_test,	 S_IRUGO | S_IWUSR, motor_test_show,
-		   motor_test_store),
-	__ATTR(force_move, S_IRUGO | S_IWUSR, NULL, motor_force_move_store),
-	__ATTR(delay, S_IRUGO | S_IWUSR, motor_detect_delay_show,
-		   motor_detect_delay_store),
-	__ATTR(terminal_offset, S_IRUGO | S_IWUSR,
-		   motor_terminal_offset_show, motor_terminal_offset_store),
-	__ATTR(hall_data,	S_IRUGO | S_IWUSR, dhall_data_show,
-		   dhall_data_store),
-	__ATTR(hall_reg,   S_IRUGO | S_IWUSR, dhall_all_reg_show, NULL),
-	__ATTR(hall_max_data,   S_IRUGO | S_IWUSR, dhall_max_data_show,
-		   NULL),
-	__ATTR(hall_irq_count,   S_IRUGO | S_IWUSR, dhall_irq_count_show,
-		   NULL),
-	__ATTR(hall_calibration,   S_IRUGO | S_IWUSR,
-		   dhall_calibration_show, dhall_calibration_store),
-	__ATTR(retard_range,   S_IRUGO | S_IWUSR, dhall_retard_range_show,
-		   dhall_retard_range_store),
-	__ATTR(hall_detect_switch,	 S_IRUGO | S_IWUSR,
-		   dhall_detect_switch_show, dhall_detect_switch_store),
-	__ATTR(hall_get_data,	 S_IRUGO | S_IWUSR, dhall_get_data_show,
-		   NULL),
-	__ATTR(in_calibration,   S_IRUGO | S_IWUSR,
-		   dhall_in_calibration_show, dhall_in_calibration_store),
-	__ATTR(stop_in_advance,   S_IRUGO | S_IWUSR,
-		   motor_stop_in_advance_show, motor_stop_in_advance_store),
-	__ATTR(stop_val,   S_IRUGO | S_IWUSR, dhall_stop_val_show,
-		   dhall_stop_val_store),
-	__ATTR(small_irq_later_speed_down,   S_IRUGO | S_IWUSR,
-		   small_irq_later_speed_down_show, small_irq_later_speed_down_store),
-	__ATTR_NULL
+static struct class_attribute motor_attr_direction =
+	__ATTR(direction, 0644, motor_direction_show, motor_direction_store);
+static struct class_attribute motor_attr_speed =
+	__ATTR(speed, 0644, motor_speed_show, motor_speed_store);
+static struct class_attribute motor_attr_mode =
+	__ATTR(mode, 0644, motor_mode_show, motor_mode_store);
+static struct class_attribute motor_attr_enable =
+	__ATTR(enable, 0200, NULL, motor_enable_store);
+static struct class_attribute motor_attr_move_state =
+	__ATTR(move_state, 0444, motor_move_state_show, NULL);
+static struct class_attribute motor_attr_config =
+	__ATTR(config, 0444, motor_all_config_show, NULL);
+static struct class_attribute motor_attr_stop_range =
+	__ATTR(stop_range, 0644, dhall_stop_range_show, dhall_stop_range_store);
+static struct class_attribute motor_attr_distance =
+	__ATTR(distance, 0200, NULL, dhall_distance_store);
+static struct class_attribute motor_attr_sw_switch =
+	__ATTR(sw_switch, 0644, motor_sw_switch_show, motor_sw_switch_store);
+static struct class_attribute motor_attr_position =
+	__ATTR(position, 0444, motor_position_show, NULL);
+static struct class_attribute motor_attr_manual2auto_switch =
+	__ATTR(manual2auto_switch, 0644, motor_manual2auto_switch_show, motor_manual2auto_switch_store);
+static struct class_attribute motor_attr_motor_test =
+	__ATTR(motor_test, 0644, motor_test_show, motor_test_store);
+static struct class_attribute motor_attr_force_move =
+	__ATTR(force_move, 0200, NULL, motor_force_move_store);
+static struct class_attribute motor_attr_delay =
+	__ATTR(delay, 0644, motor_detect_delay_show, motor_detect_delay_store);
+static struct class_attribute motor_attr_terminal_offset =
+	__ATTR(terminal_offset, 0644, motor_terminal_offset_show, motor_terminal_offset_store);
+static struct class_attribute motor_attr_hall_data =
+	__ATTR(hall_data, 0644, dhall_data_show, dhall_data_store);
+static struct class_attribute motor_attr_hall_reg =
+	__ATTR(hall_reg, 0444, dhall_all_reg_show, NULL);
+static struct class_attribute motor_attr_hall_max_data =
+	__ATTR(hall_max_data, 0444, dhall_max_data_show, NULL);
+static struct class_attribute motor_attr_hall_irq_count =
+	__ATTR(hall_irq_count, 0444, dhall_irq_count_show, NULL);
+static struct class_attribute motor_attr_hall_calibration =
+	__ATTR(hall_calibration, 0644, dhall_calibration_show, dhall_calibration_store);
+static struct class_attribute motor_attr_retard_range =
+	__ATTR(retard_range, 0644, dhall_retard_range_show, dhall_retard_range_store);
+static struct class_attribute motor_attr_hall_detect_switch =
+	__ATTR(hall_detect_switch, 0644, dhall_detect_switch_show, dhall_detect_switch_store);
+static struct class_attribute motor_attr_hall_get_data =
+	__ATTR(hall_get_data, 0444, dhall_get_data_show, NULL);
+static struct class_attribute motor_attr_in_calibration =
+	__ATTR(in_calibration, 0644, dhall_in_calibration_show, dhall_in_calibration_store);
+static struct class_attribute motor_attr_stop_in_advance =
+	__ATTR(stop_in_advance, 0644, motor_stop_in_advance_show, motor_stop_in_advance_store);
+static struct class_attribute motor_attr_stop_val =
+	__ATTR(stop_val, 0644, dhall_stop_val_show, dhall_stop_val_store);
+static struct class_attribute motor_attr_small_irq_later_speed_down =
+	__ATTR(small_irq_later_speed_down, 0644, small_irq_later_speed_down_show, small_irq_later_speed_down_store);
+
+static struct attribute *motor_attrs[] = {
+	&motor_attr_direction.attr,
+	&motor_attr_speed.attr,
+	&motor_attr_mode.attr,
+	&motor_attr_enable.attr,
+	&motor_attr_move_state.attr,
+	&motor_attr_config.attr,
+	&motor_attr_stop_range.attr,
+	&motor_attr_distance.attr,
+	&motor_attr_sw_switch.attr,
+	&motor_attr_position.attr,
+	&motor_attr_manual2auto_switch.attr,
+	&motor_attr_motor_test.attr,
+	&motor_attr_force_move.attr,
+	&motor_attr_delay.attr,
+	&motor_attr_terminal_offset.attr,
+	&motor_attr_hall_data.attr,
+	&motor_attr_hall_reg.attr,
+	&motor_attr_hall_max_data.attr,
+	&motor_attr_hall_irq_count.attr,
+	&motor_attr_hall_calibration.attr,
+	&motor_attr_retard_range.attr,
+	&motor_attr_hall_detect_switch.attr,
+	&motor_attr_hall_get_data.attr,
+	&motor_attr_in_calibration.attr,
+	&motor_attr_stop_in_advance.attr,
+	&motor_attr_stop_val.attr,
+	&motor_attr_small_irq_later_speed_down.attr,
+	NULL,
 };
+ATTRIBUTE_GROUPS(motor);
 #else
 static DEVICE_ATTR(direction, S_IRUGO | S_IWUSR, motor_direction_show,
 		   motor_direction_store);
@@ -3717,7 +3675,6 @@ static long motor_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	int err = 0;
 	int data = 0;
-	short raw = 0;
 	void __user *u_arg = (void __user *)arg;
 	cali_data_t  cali_data;
 	dhall_data_t dhall_data;
@@ -3839,6 +3796,8 @@ static long motor_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		}
 
+	break;
+
 	case MOTOR_IOCTL_SET_CALIBRATION:
 		if (copy_from_user(&cali_data, u_arg, sizeof(cali_data))) {
 			MOTOR_ERR("set calibration fail \n");
@@ -3865,7 +3824,7 @@ static long motor_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 static struct class motor_class = {
 	.name = "motor",
 	.owner = THIS_MODULE,
-	.class_attrs	= motor_class_attrs,
+	.class_groups = motor_groups,
 };
 #endif
 
@@ -3887,35 +3846,25 @@ static int motor_platform_probe(struct platform_device *pdev)
 	struct oppo_motor_chip *chip = NULL;
 	int err = 0;
 
+	struct device_node *np;
+	struct drm_panel *panel;
+
+	np = of_parse_phandle(pdev->dev.of_node, "panel", 0);
+	if (!np)
+		return -EINVAL;
+	panel = of_drm_find_panel(np);
+	of_node_put(np);
+	if (IS_ERR(panel))
+		return PTR_ERR(panel);
+
 	MOTOR_LOG("call \n");
 
-	if (!g_chip) {
-		chip = kzalloc(sizeof(struct oppo_motor_chip), GFP_KERNEL);
+	if (!g_chip || !g_chip->dhall_ops || !g_chip->motor_ops)
+		return -EPROBE_DEFER;
 
-		if (!chip) {
-			MOTOR_ERR("kzalloc err \n");
-			return -ENOMEM;
-		}
-
-		g_chip = chip;
-
-	} else {
-		chip = g_chip;
-	}
-
+	chip = g_chip;
 	mutex_init(&chip->power_mutex);
-
 	chip->dev = &pdev->dev;
-
-	if (!chip->dhall_ops) {
-		MOTOR_ERR("no dhall available \n");
-		goto fail;
-	}
-
-	if (!chip->motor_ops) {
-		MOTOR_ERR("no motor driver available \n");
-		goto fail;
-	}
 
 #ifdef CONFIG_MOTOR_CLASS_INTERFACE
 	err = class_register(&motor_class);
@@ -3950,19 +3899,8 @@ static int motor_platform_probe(struct platform_device *pdev)
 
 	if (!chip->manual2auto_wq) {
 		MOTOR_ERR("manual2auto_wq NULL \n");
+		err = -ENOMEM;
 		goto create_workqueue_fail;
-	}
-
-	oppo_motor_parse_dts(chip);
-	oppo_parameter_init(chip);
-
-	if (chip->boot_mode != MOTOR_NORMAL_MODE) {
-		MOTOR_LOG("boot_mode is %d ,not support motor \n", chip->boot_mode);
-		goto boot_mode_fail;
-	}
-
-	if (chip->is_support_ffd) {
-		oppo_motor_free_fall_register(chip);
 	}
 
 	hrtimer_init(&chip->stop_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
@@ -3984,33 +3922,53 @@ static int motor_platform_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&chip->up_work, manual_to_auto_up_work);
 	INIT_DELAYED_WORK(&chip->down_work, manual_to_auto_down_work);
 
-	chip->fb_notify.notifier_call = fb_notifier_callback;
-#ifdef CONFIG_DRM_MSM
-	msm_drm_register_client(&chip->fb_notify);
-#else
-	fb_register_client(&chip->fb_notify);
-#endif
+	oppo_motor_parse_dts(chip);
+	oppo_parameter_init(chip);
 
-	chip->up_data_buf = kzalloc(MAX_BUF_LEN * (sizeof(uint8_t)), GFP_KERNEL);
-
-	if (!chip->up_data_buf) {
-		MOTOR_ERR("up_data_buf kzalloc error\n");
+	if (chip->boot_mode != MOTOR_NORMAL_MODE) {
+		MOTOR_LOG("boot_mode is %d ,not support motor \n", chip->boot_mode);
+		err = -ENODEV;
+		goto boot_mode_fail;
 	}
 
-	chip->down_data_buf = kzalloc(MAX_BUF_LEN * (sizeof(uint8_t)), GFP_KERNEL);
-
-	if (!chip->down_data_buf) {
-		MOTOR_ERR("down_data_buf kzalloc error\n");
-
-		if (chip->up_data_buf != NULL) {
-			kfree(chip->up_data_buf);
-			chip->up_data_buf = NULL;
-		}
+	chip->up_data_buf = devm_kzalloc(chip->dev, MAX_BUF_LEN, GFP_KERNEL);
+	chip->down_data_buf = devm_kzalloc(chip->dev, MAX_BUF_LEN, GFP_KERNEL);
+	if (!chip->up_data_buf || !chip->down_data_buf) {
+		err = -ENOMEM;
+		goto awake_fail;
 	}
+
+	err = oppo_dhall_set_detection_mode(DHALL_0, DETECTION_MODE_INTERRUPT);
+	if (err)
+		goto awake_fail;
+	err = oppo_dhall_set_detection_mode(DHALL_1, DETECTION_MODE_INTERRUPT);
+	if (err)
+		goto hall1_fail;
+
+	if (chip->is_support_ffd) {
+		err = oppo_motor_free_fall_register(chip);
+		if (err)
+			goto free_fall_fail;
+	}
+
+	oppo_dhall_enable_irq(DHALL_0, true);
+	oppo_dhall_enable_irq(DHALL_1, true);
+
+	chip->panel = panel;
+	chip->fb_notify.notifier_call = motor_panel_event;
+	err = drm_panel_notifier_register(panel, &chip->fb_notify);
+	if (err)
+		dev_warn(&pdev->dev, "panel notifier failed: %d\n", err);
 
 	MOTOR_LOG("success. \n");
 	return 0;
 
+free_fall_fail:
+	oppo_dhall_set_detection_mode(DHALL_1, DETECTION_MODE_POLLING);
+hall1_fail:
+	oppo_dhall_set_detection_mode(DHALL_0, DETECTION_MODE_POLLING);
+awake_fail:
+	wakeup_source_unregister(chip->suspend_ws);
 boot_mode_fail:
 	destroy_workqueue(chip->manual2auto_wq);
 create_workqueue_fail:
@@ -4024,56 +3982,45 @@ misc_fail:
 	sysfs_remove_group(&pdev->dev.kobj, &__attribute_group);
 #endif
 sysfs_create_fail:
-fail:
-	kfree(chip);
-	g_chip = NULL;
-	MOTOR_LOG("fail \n");
-	return -EINVAL;
+	/* The two backends own their registrations across probe deferral. */
+	chip->dev = NULL;
+	return err;
 }
 
 static int motor_platform_remove(struct platform_device *pdev)
 {
 	if (g_chip) {
+		if (g_chip->is_support_ffd) {
+			if (g_chip->free_fall_wake)
+				disable_irq_wake(g_chip->irq);
+			devm_free_irq(&pdev->dev, g_chip->irq, g_chip);
+		}
+		oppo_dhall_set_detection_mode(DHALL_0, DETECTION_MODE_POLLING);
+		oppo_dhall_set_detection_mode(DHALL_1, DETECTION_MODE_POLLING);
+		drm_panel_notifier_unregister(g_chip->panel, &g_chip->fb_notify);
 #ifdef CONFIG_MOTOR_CLASS_INTERFACE
 		class_unregister(&motor_class);
 #else
 		sysfs_remove_group(&pdev->dev.kobj, &__attribute_group);
 #endif
 		misc_deregister(&motor_device);
+		cancel_delayed_work_sync(&g_chip->up_work);
+		cancel_delayed_work_sync(&g_chip->down_work);
+		alarm_cancel(&g_chip->reset_timer);
+		cancel_work_sync(&g_chip->manual_position_work);
+		cancel_work_sync(&g_chip->force_work);
+		cancel_work_sync(&g_chip->motor_work);
+		hrtimer_cancel(&g_chip->stop_timer);
+		hrtimer_cancel(&g_chip->speed_up_timer);
+		hrtimer_cancel(&g_chip->force_move_timer);
+		cancel_delayed_work_sync(&g_chip->detect_work);
+		cancel_work_sync(&g_chip->motor_work);
+		destroy_workqueue(g_chip->manual2auto_wq);
+		wakeup_source_unregister(g_chip->suspend_ws);
 		input_unregister_device(g_chip->i_dev);
-		input_free_device(g_chip->i_dev);
-
-		if (g_chip->up_data_buf) {
-			kfree(g_chip->up_data_buf);
-			g_chip->up_data_buf = NULL;
-		}
-
-		if (g_chip->down_data_buf) {
-			kfree(g_chip->down_data_buf);
-			g_chip->down_data_buf = NULL;
-		}
 
 		kfree(g_chip);
 		g_chip = NULL;
-	}
-
-	return 0;
-}
-
-static int motor_platform_suspend(struct platform_device *pdev,
-				  pm_message_t state)
-{
-	if (g_chip) {
-		atomic_set(&g_chip->in_suspend, 1);
-	}
-
-	return 0;
-}
-
-static int motor_platform_resume(struct platform_device *pdev)
-{
-	if (g_chip) {
-		atomic_set(&g_chip->in_suspend, 0);
 	}
 
 	return 0;
@@ -4100,12 +4047,16 @@ static const struct of_device_id of_motor_match[] = {
 
 static int motor_pm_resume(struct device *dev)
 {
+	if (g_chip)
+		atomic_set(&g_chip->in_suspend, 0);
 	MOTOR_LOG("call \n");
 	return 0;
 }
 
 static int motor_pm_suspend(struct device *dev)
 {
+	if (g_chip)
+		atomic_set(&g_chip->in_suspend, 1);
 	MOTOR_LOG("call \n");
 	oppo_motor_set_power(DEEP_SLEEP, MOTOR_POWER_IGNORE);
 
@@ -4113,22 +4064,21 @@ static int motor_pm_suspend(struct device *dev)
 }
 
 static const struct dev_pm_ops motor_pm_ops = {
-#ifdef CONFIG_FB
 	.suspend = motor_pm_suspend,
 	.resume = motor_pm_resume,
-#endif
-}
+};
 
 MODULE_DEVICE_TABLE(of, of_motor_match);
 
 static struct platform_driver motor_platform_driver = {
 	.probe		= motor_platform_probe,
 	.remove		= motor_platform_remove,
-	.suspend	= motor_platform_suspend,
-	.resume		= motor_platform_resume,
+
+
 	.shutdown   = motor_platform_shutdown,
 	.driver		= {
 		.name	= "oppo_motor",
+		.suppress_bind_attrs = true,
 		.of_match_table = of_motor_match,
 		.pm		= &motor_pm_ops,
 	},
@@ -4138,8 +4088,7 @@ static int __init motor_platform_init(void)
 {
 	MOTOR_LOG("call \n");
 
-	platform_driver_register(&motor_platform_driver);
-	return 0;
+	return platform_driver_register(&motor_platform_driver);
 }
 
 late_initcall(motor_platform_init);

@@ -1,6 +1,5 @@
 /************************************************************************************
 ** Copyright (C), 2008-2017, OPPO Mobile Comm Corp., Ltd
-** VENDOR_EDIT
 ** File: motor.c
 **
 ** Description:
@@ -19,12 +18,10 @@
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/serio.h>
-#include <soc/oppo/boot_mode.h>
-#include <soc/oppo/oppo_project.h>
+#include <soc/oplus/system/boot_mode.h>
+#include <soc/oplus/system/oplus_project.h>
 #include "oplus_motor/oppo_motor.h"
 #include "oplus_motor/oppo_motor_notifier.h"
-
-/*if can not compile success, please update vendor/oppo_motor*/
 
 void oppo_parse_motor_info(struct oppo_motor_chip * chip)
 {
@@ -35,12 +32,12 @@ void oppo_parse_motor_info(struct oppo_motor_chip * chip)
 	chip->info.motor_ic = STSPIN220;
 	chip->dir_sign = NEGATIVE;
 	chip->is_support_ffd = true;
-	if ((is_project(OPPO_18097) || is_project(OPPO_18099)) && get_PCB_Version() < HW_VERSION__13)
+	if (is_project(18097) && get_PCB_Version() < HW_VERSION__13)
 		chip->have_mode = true;
 	else
 		chip->have_mode = false;
 
-	if (is_project(OPPO_18097) && (get_PCB_Version() < HW_VERSION__15)) {//need to overlay the parameter
+	if (is_project(18097) && (get_PCB_Version() < HW_VERSION__15)) {//need to overlay the parameter
 		chip->pwm_param.normal.full.l = 68;//6.8mm
 		chip->pwm_param.normal.full.speed = SPEED_64KHZ;
 		chip->pwm_param.normal.speed_up.l = 15;//1.5mm
@@ -66,4 +63,3 @@ void oppo_parse_motor_info(struct oppo_motor_chip * chip)
 }
 
 EXPORT_SYMBOL(oppo_parse_motor_info);
-
