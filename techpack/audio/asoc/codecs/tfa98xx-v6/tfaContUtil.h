@@ -29,17 +29,20 @@
 #ifdef __ANDROID__
 #include <utils/Log.h>
 #else
-#define LOGV if (0/*tfa98xx_verbose*/) printf //TODO improve logging
+#define LOGV \
+    if (0 /*tfa98xx_verbose*/) printf  // TODO improve logging
 #endif
 
-#include "tfa_dsp_fw.h"
 #include "tfa98xx_parameters.h"
+#include "tfa_dsp_fw.h"
+
 
 #if defined(WIN32) || defined(_X64)
 #include <windows.h>
 #else
-#include <sys/time.h>
 #include <signal.h>
+#include <sys/time.h>
+
 #endif
 
 #ifndef timer_INCLUDED
@@ -50,8 +53,8 @@
 extern "C" {
 #endif
 
-#define NXPTFA_MAXLINE		(256)       /* maximum string length */
-#define NXPTFA_MAXBUFFER	(50*1024)   /* maximum buffer size to hold the container */
+#define NXPTFA_MAXLINE (256)         /* maximum string length */
+#define NXPTFA_MAXBUFFER (50 * 1024) /* maximum buffer size to hold the container */
 
 /*
  * buffer types for setting parameters
@@ -67,21 +70,21 @@ typedef enum nxpTfa98xxParamsType {
     tfa_cnt_params,
     tfa_msg_params,
     tfa_no_params,
-	tfa_info_params,
-	tfa_algo_params
+    tfa_info_params,
+    tfa_algo_params
 } nxpTfa98xxParamsType_t;
 
-enum Tfa98xx_Error tfaVersions(int dev_idx, char *strings, int maxlength);
-int tfa98xxSaveFile(int dev_idx, char *filename, nxpTfa98xxParamsType_t params);
+enum Tfa98xx_Error tfaVersions(int dev_idx, char* strings, int maxlength);
+int tfa98xxSaveFile(int dev_idx, char* filename, nxpTfa98xxParamsType_t params);
 enum Tfa98xx_Error tfaGetDspFWAPIVersion(int dev_idx);
-int tfaGetRegMapVersion(int dev_idx, char *buffer);
-int compare_strings(char *buffer, char *name, int buffersize);
-enum Tfa98xx_Error tfaVersion(char *buffer);
+int tfaGetRegMapVersion(int dev_idx, char* buffer);
+int compare_strings(char* buffer, char* name, int buffersize);
+enum Tfa98xx_Error tfaVersion(char* buffer);
 
 /*
  * save dedicated device files. Depends on the file extension
  */
-int tfa98xxSaveFileWrapper(int dev_idx, char *filename);
+int tfa98xxSaveFileWrapper(int dev_idx, char* filename);
 
 enum Tfa98xx_Error tfa98xx_verify_speaker_range(int idx, float imp[2], int spkr_count);
 
@@ -103,8 +106,8 @@ enum Tfa98xx_Error tfa_send_calibration_values();
 enum Tfa98xx_Error tfa_start(int next_profile, int vstep);
 enum Tfa98xx_Error tfa_stop();
 
-enum Tfa98xx_Error tfa_system_open(unsigned char *slave_address, int count);
+enum Tfa98xx_Error tfa_system_open(unsigned char* slave_address, int count);
 #if defined(__cplusplus)
-}  /* extern "C" */
+} /* extern "C" */
 #endif
 #endif /* TFACONTUTIL_H_ */
