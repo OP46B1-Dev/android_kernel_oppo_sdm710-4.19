@@ -46,6 +46,10 @@
 		.intr_cfg_reg = base + 0x8 + REG_SIZE * id,	\
 		.intr_status_reg = base + 0xc + REG_SIZE * id,	\
 		.intr_target_reg = base + 0x8 + REG_SIZE * id,	\
+		.dir_conn_reg = (base == NORTH) ? NORTH + 0xa3000 : \
+				(base == SOUTH) ? SOUTH + 0xa6000 : \
+				WEST + 0xa4000, \
+		.dir_conn_en_bit = 8, \
 		.mux_bit = 2,			\
 		.pull_bit = 0,			\
 		.drv_bit = 6,			\
@@ -1298,6 +1302,11 @@ static const int sdm670_reserved_gpios[] = {
 	58, 59, 60, 61, 62, 63, 64, 69, 70, 71, 72, 73, 74, 104, -1
 };
 
+/* Index 0 is the summary IRQ. SPI 216 selects direct-connect slot 0. */
+static struct msm_dir_conn sdm670_dir_conn[] = {
+	[0 ... 8] = { .gpio = -1 },
+};
+
 static const struct msm_pinctrl_soc_data sdm670_pinctrl = {
 	.pins = sdm670_pins,
 	.npins = ARRAY_SIZE(sdm670_pins),
@@ -1307,6 +1316,7 @@ static const struct msm_pinctrl_soc_data sdm670_pinctrl = {
 	.ngroups = ARRAY_SIZE(sdm670_groups),
 	.ngpios = 150,
 	.reserved_gpios = sdm670_reserved_gpios,
+	.dir_conn = sdm670_dir_conn,
 };
 
 static int sdm670_pinctrl_probe(struct platform_device *pdev)
