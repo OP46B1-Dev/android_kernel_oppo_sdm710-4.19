@@ -150,6 +150,14 @@
 		reg = <0 0xa7800000 0 0x00c00000>;
 	};
 
+	ramoops@b7e00000 {
+		compatible = "ramoops";
+		reg = <0 0xb7e00000 0 0x00400000>;
+		record-size = <0x00040000>;
+		console-size = <0x00200000>;
+		pmsg-size = <0x00100000>;
+	};
+
 	xbl-log@b8200000 {
 		reg = <0 0xb8200000 0 0x00100000>;
 		no-map;
