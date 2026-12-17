@@ -211,6 +211,18 @@
 	};
 };
 
+&qupv3_se0_spi {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	ese@0 {
+		compatible = "nxp,p61";
+		reg = <0>;
+		spi-max-frequency = <8000000>;
+	};
+};
+
 &qupv3_se6_4uart {
 	status = "okay";
 };
