@@ -319,6 +319,62 @@
 		input-enable;
 	};
 
+	motor_standby_default: motor-standby-default {
+		mux {
+			pins = "gpio44";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio44";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	motor_enable_default: motor-enable-default {
+		mux {
+			pins = "gpio43";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio43";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	motor_dir_default: motor-dir-default {
+		mux {
+			pins = "gpio94";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio94";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	motor_mode1_default: motor-mode1-default {
+		mux {
+			pins = "gpio66";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio66";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
 	motor_free_fall_default: motor-free-fall-default {
 		mux {
 			pins = "gpio68";
@@ -378,6 +434,26 @@
 		pins = "gpio3", "gpio5", "gpio8";
 		function = "normal";
 		bias-pull-up;
+	};
+
+	motor_pwm_active: motor-pwm-active {
+		pins = "gpio6";
+		function = "func1";
+		bias-disable;
+		power-source = <0>;
+		output-low;
+		qcom,drive-strength = <3>;
+		drive-push-pull;
+	};
+
+	motor_pwm_sleep: motor-pwm-sleep {
+		pins = "gpio6";
+		function = "normal";
+		bias-disable;
+		power-source = <0>;
+		output-low;
+		qcom,drive-strength = <3>;
+		drive-push-pull;
 	};
 };
 
@@ -994,6 +1070,33 @@
 		power-source = <0>;
 		bias-disable;
 	};
+
+	motor_boost_default: motor-boost-default {
+		pins = "gpio11";
+		function = "normal";
+		bias-pull-down;
+		power-source = <0>;
+		output-low;
+		qcom,drive-strength = <3>;
+	};
+
+	motor_boost_active: motor-boost-active {
+		pins = "gpio11";
+		function = "normal";
+		bias-disable;
+		power-source = <0>;
+		output-high;
+		qcom,drive-strength = <3>;
+	};
+
+	motor_boost_sleep: motor-boost-sleep {
+		pins = "gpio11";
+		function = "normal";
+		bias-pull-down;
+		power-source = <0>;
+		output-low;
+		qcom,drive-strength = <3>;
+	};
 };
 
 &vendor {
@@ -1026,5 +1129,32 @@
 		hall-max-thrd = <0 0>;
 		mag_noise_support;
 		mag_noise_pattern = <100 513 1 513 200 1 1>;
+	};
+
+	motor-controller {
+		compatible = "motor_drv-220";
+		pinctrl-names = "boost", "pwm_config", "pwm_config_as_gpio",
+				"enable_gpio", "dir_gpio", "standby_gpio",
+				"mode1_gpio", "motor_active", "motor_sleep";
+		pinctrl-0 = <&motor_boost_default>;
+		pinctrl-1 = <&motor_pwm_active>;
+		pinctrl-2 = <&motor_pwm_sleep>;
+		pinctrl-3 = <&motor_enable_default>;
+		pinctrl-4 = <&motor_dir_default>;
+		pinctrl-5 = <&motor_standby_default>;
+		pinctrl-6 = <&motor_mode1_default>;
+		pinctrl-7 = <&motor_boost_active>;
+		pinctrl-8 = <&motor_boost_sleep>;
+		pwms = <&pm660l_lpg 3 15500>;
+		boost-gpio = <&pm660_gpios 11 GPIO_ACTIVE_HIGH>;
+		standby-gpio = <&tlmm 44 GPIO_ACTIVE_HIGH>;
+		dir-gpio = <&tlmm 94 GPIO_ACTIVE_HIGH>;
+		enable-gpio = <&tlmm 43 GPIO_ACTIVE_HIGH>;
+		step-gpio = <&pm660l_gpios 6 GPIO_ACTIVE_HIGH>;
+		mode1-gpio = <&tlmm 66 GPIO_ACTIVE_HIGH>;
+		ratio-a = <24>;
+		ratio-b = <1840>;
+		ratio-c = <20>;
+		ratio-d = <32>;
 	};
 };
