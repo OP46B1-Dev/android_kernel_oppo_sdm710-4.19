@@ -748,6 +748,31 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 	s_ctrl->sensor_state = CAM_SENSOR_INIT;
 }
 
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+static bool cam_sensor_is_gc5035(struct cam_sensor_ctrl_t *s_ctrl)
+{
+	return s_ctrl->soc_info.index == 2 &&
+		s_ctrl->sensordata->slave_info.sensor_id == 0x5035;
+}
+
+static int cam_sensor_gc5035_id(struct camera_io_master *io, u32 *chipid)
+{
+	u32 hi, lo;
+	int rc;
+
+	/* The Shine module encodes the two byte addresses as 0xf0f1. */
+	rc = camera_io_dev_read(io, 0xf0, &hi, CAMERA_SENSOR_I2C_TYPE_BYTE,
+				CAMERA_SENSOR_I2C_TYPE_BYTE);
+	if (rc)
+		return rc;
+	rc = camera_io_dev_read(io, 0xf1, &lo, CAMERA_SENSOR_I2C_TYPE_BYTE,
+				CAMERA_SENSOR_I2C_TYPE_BYTE);
+	if (!rc)
+		*chipid = (hi << 8) | lo;
+	return rc;
+}
+#endif
+
 int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int rc = 0;
@@ -762,12 +787,17 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 		return -EINVAL;
 	}
 
-	rc = camera_io_dev_read(
-		&(s_ctrl->io_master_info),
-		slave_info->sensor_id_reg_addr,
-		&chipid,
-		s_ctrl->sensor_probe_addr_type,
-		s_ctrl->sensor_probe_data_type);
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+	if (cam_sensor_is_gc5035(s_ctrl))
+		rc = cam_sensor_gc5035_id(&s_ctrl->io_master_info, &chipid);
+	else
+#endif
+		rc = camera_io_dev_read(&s_ctrl->io_master_info,
+			slave_info->sensor_id_reg_addr, &chipid,
+			s_ctrl->sensor_probe_addr_type,
+			s_ctrl->sensor_probe_data_type);
+	if (rc)
+		return rc;
 
 	CAM_DBG(CAM_SENSOR, "read id: 0x%x expected id 0x%x:",
 		chipid, slave_info->sensor_id);
@@ -777,6 +807,10 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 				chipid, slave_info->sensor_id);
 		return -ENODEV;
 	}
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+	if (cam_sensor_is_gc5035(s_ctrl))
+		return gc5035_read_otp(&s_ctrl->io_master_info, &s_ctrl->gc5035);
+#endif
 	return rc;
 }
 
@@ -1111,6 +1145,12 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 				rc = cam_sensor_apply_settings(s_ctrl, 0,
 					pkt_opcode);
 			}
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+			/* Apply OTP once after the entire initialization packet. */
+			if (!rc && cam_sensor_is_gc5035(s_ctrl))
+				rc = gc5035_apply_otp(&s_ctrl->io_master_info,
+						      &s_ctrl->gc5035);
+#endif
 			s_ctrl->i2c_data.init_settings.request_id = -1;
 
 			if (rc < 0) {

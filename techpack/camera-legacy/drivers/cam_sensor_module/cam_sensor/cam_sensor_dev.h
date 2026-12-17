@@ -6,6 +6,9 @@
 #ifndef _CAM_SENSOR_DEV_H_
 #define _CAM_SENSOR_DEV_H_
 
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+#include "cam_gc5035.h"
+#endif
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/of.h>
@@ -115,6 +118,9 @@ struct cam_sensor_ctrl_t {
 	uint16_t pipeline_delay;
 	int32_t open_cnt;
 	bool force_low_priority_for_init_setting;
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+	struct gc5035_otp gc5035;
+#endif
 };
 
 #endif /* _CAM_SENSOR_DEV_H_ */
