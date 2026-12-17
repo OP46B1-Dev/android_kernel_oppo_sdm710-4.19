@@ -541,6 +541,12 @@
 		reg = <0x55>;
 		monitored-battery = <&battery>;
 	};
+
+	short_ic: battery-protection@58 {
+		compatible = "oplus,oplus_short-ic";
+		reg = <0x58>;
+		fuel-gauge = <&bq27541>;
+	};
 };
 
 &pm660_vadc {
@@ -561,6 +567,7 @@
 	/delete-property/ qcom,auto-recharge-soc;
 	qcom,usb-icl-ua = <2000000>;
 	qcom,fcc-max-ua = <2000000>;
+	qcom,fv-max-uv = <4387000>;
 	qcom,hvdcp-disable;
 	qcom,float-option = <1>;
 };
