@@ -1,43 +1,12 @@
-menuconfig OPLUS_CHARGER
-	bool "OPLUS charging system"
-	depends on I2C
-	select REGMAP_I2C
-	help
-	  Say Y here to enable OPLUS charging system support
+# SPDX-License-Identifier: GPL-2.0-only
 
-if OPLUS_CHARGER
-config OPLUS_CHARGER_MTK
-	bool "OPLUS charger on MTK"
+config OPLUS_CHARGER
+	bool "OPPO Reno battery management"
+	depends on MACH_OPLUS_OP46B1 && QPNP_SMB2=y && I2C=y && IIO=y
 	help
-	  Say Y here to declare charging system is on MTK
-	  
-config OPLUS_SHORT_C_BATT_CHECK
-	tristate "OPLUS batt short "
-	help
-	  Say Y here to declare OPLUS batt short	  
-
-config OPLUS_STANDARD_BATTERY_CHECK_ADC
-	bool "OPLUS Official Standard Battery check by ADC"
-	help
-	  Say Y here to support Official Standard Battery check by ADC
-
-config OPLUS_SHORT_IC_CHECK
-	tristate "OPLUS short ic"
-	help
-	  Say Y here to declare OPLUS batt short
-
-config OPLUS_SHORT_HW_CHECK
-	tristate "OPLUS batt HW SHORT "
-	help
-	  Say Y here to declare charging system is on MTK
-
-config OPLUS_SHORT_USERSPACE
-	bool "OPLUS batt userspace"
-	help
-	  Say Y to include support
-
-config OPLUS_CHIP_SOC_NODE
-	bool "OPLUS chip soc node"
-	help
-	  Say Y to include support
-endif #OPLUS_CHARGER
+	  Enable the external fuel gauge, battery protection monitor and
+	  PM660 charging limits for the single-cell OPPO Reno.
+	  The external gauge feeds the SMB2 battery supply. The protection
+	  controller monitors battery and USB temperatures and limits the
+	  charger through the PMIC voter interface. The VOOC multiplexer
+	  routes the data lines to the USB controller for normal charging.
