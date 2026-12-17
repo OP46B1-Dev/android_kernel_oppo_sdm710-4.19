@@ -11,3 +11,4 @@ ccflags-y += -I$(srctree)/techpack/camera-legacy/drivers/cam_smmu/
 ccflags-y += -I$(srctree)/techpack/camera-legacy/drivers/cam_utils
 
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_sensor_dev.o cam_sensor_core.o cam_sensor_soc.o
+obj-$(CONFIG_MACH_OPLUS_OP46B1) += cam_gc5035.o
