@@ -8,6 +8,7 @@
 #include <dt-bindings/clock/qcom,camcc-sdm845.h>
 #include <dt-bindings/clock/qcom,rpmh.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/iio/qcom,spmi-vadc.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
@@ -28,6 +29,31 @@
 		       <0x0001001b 0x0002001a 0 0>,
 		       <0x0001001b 0x0202001a 0 0>;
 	oppo,prjversion = <1 18097>;
+};
+
+&pil_modem {
+	qcom,smem-id = <421>;
+};
+
+&soc {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	devinfo {
+		compatible = "oplus-devinfo";
+		io-channels = <&pm660_vadc VADC_P_MUX4_1_1>;
+		io-channel-names = "sub_adc_gpio3";
+		pinctrl-names = "default";
+		pinctrl-0 = <&sub_mainboard_active>;
+		oplus,panel-model = "AMS641RW01";
+		oplus,panel-vendor = "samsung1024";
+	};
+
+	project@78019c {
+		compatible = "oplus,sdm710-project";
+		reg = <0x78019c 0x4>, <0x780350 0x4>;
+		reg-names = "anti-rollback", "secure-boot";
+	};
 };
 
 &usb0 {
@@ -65,7 +91,7 @@
 		pinctrl-names = "panel_active", "panel_suspend";
 		pinctrl-0 = <&sde_dsi_active &sde_te_active>;
 		pinctrl-1 = <&sde_dsi_suspend &sde_te_suspend>;
-		qcom,platform-te-gpio = <&tlmm 10 0>;
+		qcom,platform-te-gpio = <&tlmm 10 GPIO_ACTIVE_HIGH>;
 		qcom,panel-te-source = <0>;
 		vddio-supply = <&pm660_l8>;
 		vdda-3p3-supply = <&pm660l_l6>;
@@ -221,6 +247,19 @@
 	};
 };
 
+&pm660_vadc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@13 {
+		reg = <VADC_P_MUX4_1_1>;
+		label = "sub_board_id";
+		qcom,pre-scaling = <1 1>;
+		qcom,decimation = <1024>;
+		qcom,hw-settle-time = <200>;
+	};
+};
+
 &pm660_charger {
 	/delete-property/ qcom,wipower-max-uw;
 	/delete-property/ qcom,auto-recharge-soc;
@@ -290,7 +329,7 @@
 };
 
 &lpi_tlmm {
-	reno_dmic_sleep: dmic-sleep {
+	cdc_dmic_gpios_sleep: dmic-sleep {
 		pins = "gpio26", "gpio27", "gpio28", "gpio29";
 		function = "gpio";
 		drive-strength = <2>;
@@ -300,7 +339,7 @@
 };
 
 &cdc_dmic_gpios {
-	pinctrl-1 = <&reno_dmic_sleep>;
+	pinctrl-1 = <&cdc_dmic_gpios_sleep>;
 };
 
 /* Camera */
@@ -375,7 +414,7 @@
 };
 
 &tlmm {
-	reno_rear_dvdd_en_default: camera-rear-dvdd-en-default {
+	cam_rear_dvdd_en_default: camera-rear-dvdd-en-default {
 		pins = "gpio41";
 		function = "gpio";
 		drive-strength = <2>;
@@ -476,7 +515,7 @@
 		enable-active-high;
 		gpio = <&tlmm 41 0>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&reno_rear_dvdd_en_default>;
+		pinctrl-0 = <&cam_rear_dvdd_en_default>;
 		vin-supply = <&pm660_s6>;
 	};
 
@@ -785,5 +824,15 @@
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
 		clock-rates = <24000000>;
+	};
+};
+
+&pm660_gpios {
+	sub_mainboard_active: sub-mainboard-active {
+		pins = "gpio3";
+		function = "func1";
+		qcom,drive-strength = <2>;
+		power-source = <0>;
+		bias-disable;
 	};
 };
