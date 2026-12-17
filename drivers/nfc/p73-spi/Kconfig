@@ -1,12 +1,9 @@
-#
-# Nxp SPi protocol (SPI) devices
-#
-
-config NXP_P73_DEVICES
-	bool "Nxp P73 secure element protocol driver (SPI) devices"
-	default y
-	---help---
-	  You'll have to say Y if your computer contains an SPI device that
-	  you want to use under Linux.
-
-	  You can say N here if you don't have any SPI connected to your computer.
+# SPDX-License-Identifier: GPL-2.0-only
+config NFC_NQ_ESE_SPI
+	tristate "NXP P61/P73 secure element SPI transport"
+	depends on NFC_NQ && SPI
+	help
+	  Enable SPI transfers to the embedded secure element paired with an
+	  NQx NFC controller. Power and reset remain under the control of
+	  the NQx driver. The transport provides a single-open misc device
+	  named nq-ese for reads and writes of up to 258 bytes.
