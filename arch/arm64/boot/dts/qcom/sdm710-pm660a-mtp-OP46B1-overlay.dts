@@ -118,6 +118,76 @@
 			     &ter_i2s_data1_active>;
 		pinctrl-1 = <&ter_i2s_clk_sleep &ter_i2s_input_sleep>;
 	};
+
+	dbmd4: dbmdx {
+		compatible = "dspg,dbmdx-codec";
+		reset-gpio = <&tlmm 98 GPIO_ACTIVE_LOW>;
+		sv-gpio = <&tlmm 97 GPIO_ACTIVE_HIGH>;
+		wakeup-gpio = <&tlmm 96 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&dbmd4_clk_default>;
+
+		auto_buffering = <1>;
+		multi-interface-support = <1>;
+		cd-interfaces = <&dbmd4_spi>;
+		va-interfaces = <0 0 0 0>;
+		feature-va;
+		va-firmware-name = "dbmd4_va_fw.bin";
+		va-config = <0x800C2400
+			     0x80290020
+			     0x802210A0
+			     0x80330056
+			     0x80091400
+			     0x80158E8E
+			     0x8018000A
+			     0x801b0020
+			     0x80230000
+			     0x801A0012
+			     0x80108000
+			     0x8aab0040
+			     0x805004B0
+			     0x805104B0
+			     0x8016000C
+			     0x80410001
+			     0x8060b34f
+			     0x8061f822
+			     0x8062fb6e
+			     0x8063fbcc
+			     0x80643e20
+			     0x8065fac3
+			     0x80660006>;
+		va-speeds = <0x0000 460800  0 960000
+			     0x0000 2000000 0 4800000
+			     0x0000 3000000 0 4800000>;
+		va-mic-config = <0x5012 0x1044 0x0008>;
+		va-mic-mode = <0>;
+		master-clk-rate = <32768>;
+		firmware_id = <0xdbd4>;
+		use_gpio_for_wakeup = <1>;
+		wakeup_set_value = <0>;
+		auto_detection = <1>;
+		detection_buffer_channels = <0>;
+		min_samples_chunk_size = <128>;
+		pcm_streaming_mode = <1>;
+		boot_options = <0x200>;
+		amodel_options = <0x24>;
+		send_uevent_on_detection = <1>;
+		send_uevent_after_buffering = <0>;
+		detection_after_buffering = <0>;
+		va_backlog_length = <0x780>;
+		va_advanced_options = <0x1D>;
+		va_passphrase_margins = <0x00320640>;
+	};
+
+	dbmd4_pcm: dbmdx-snd-soc-platform {
+		compatible = "dspg,dbmdx-snd-soc-platform";
+	};
+
+	snd-dbmdx {
+		compatible = "dspg,snd-dbmdx-mach-drv";
+		audio-codec = <&dbmd4>;
+		audio-platform = <&dbmd4_pcm>;
+	};
 };
 
 &usb0 {
@@ -230,6 +300,21 @@
 		compatible = "nxp,p61";
 		reg = <0>;
 		spi-max-frequency = <8000000>;
+	};
+};
+
+&qupv3_se2_spi {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	dbmd4_spi: dsp@0 {
+		compatible = "dspg,dbmd4-spi";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+		read-chunk-size = <0x2000>;
+		write-chunk-size = <0x20000>;
+		dma_min_buffer_size = <0>;
 	};
 };
 
@@ -1365,6 +1450,15 @@
 		power-source = <0>;
 		output-low;
 		qcom,drive-strength = <3>;
+	};
+
+	dbmd4_clk_default: dbmd4-clock {
+		pins = "gpio2";
+		function = "func1";
+		bias-disable;
+		power-source = <0>;
+		output-low;
+		input-disable;
 	};
 };
 
