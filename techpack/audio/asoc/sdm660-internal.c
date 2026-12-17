@@ -3135,6 +3135,9 @@ static struct snd_soc_card *msm_int_populate_sndcard_dailinks(
 		msm_mi2s_set_codec(dev, &dailink[len1],
 				    MSM_BACKEND_DAI_SECONDARY_MI2S_RX,
 				    "ak4376", "ak4376-AIF1");
+		msm_mi2s_set_codec(dev, &dailink[len1],
+				    MSM_BACKEND_DAI_TERTIARY_MI2S_RX,
+				    "tfa98xx", "tfa98xx-aif");
 		if (of_property_read_bool(dev->of_node, "qcom,mi2s-aqt-enabled")) {
 			int i;
 
