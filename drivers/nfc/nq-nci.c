@@ -25,11 +25,11 @@
 #include <linux/regulator/consumer.h>
 
 struct nqx_platform_data {
-	unsigned int irq_gpio;
-	unsigned int en_gpio;
-	unsigned int clkreq_gpio;
-	unsigned int firm_gpio;
-	unsigned int ese_gpio;
+	int irq_gpio;
+	int en_gpio;
+	int clkreq_gpio;
+	int firm_gpio;
+	int ese_gpio;
 	int vdd_levels[2];
 	int max_current;
 	const char *clk_src_name;
@@ -1390,43 +1390,25 @@ done:
  */
 static int nqx_clock_select(struct nqx_dev *nqx_dev)
 {
-	int r = 0;
+	int ret;
 
-	nqx_dev->s_clk = clk_get(&nqx_dev->client->dev, "ref_clk");
+	if (!nqx_dev->s_clk || nqx_dev->clk_run)
+		return 0;
 
-	if (nqx_dev->s_clk == NULL)
-		goto err_clk;
+	ret = clk_prepare_enable(nqx_dev->s_clk);
+	if (!ret)
+		nqx_dev->clk_run = true;
 
-	if (!nqx_dev->clk_run)
-		r = clk_prepare_enable(nqx_dev->s_clk);
-
-	if (r)
-		goto err_clk;
-
-	nqx_dev->clk_run = true;
-
-	return r;
-
-err_clk:
-	r = -1;
-	return r;
+	return ret;
 }
 
-/*
- * Routine to disable clocks
- */
 static int nqx_clock_deselect(struct nqx_dev *nqx_dev)
 {
-	int r = -1;
-
-	if (nqx_dev->s_clk != NULL) {
-		if (nqx_dev->clk_run) {
-			clk_disable_unprepare(nqx_dev->s_clk);
-			nqx_dev->clk_run = false;
-		}
-		return 0;
+	if (nqx_dev->clk_run) {
+		clk_disable_unprepare(nqx_dev->s_clk);
+		nqx_dev->clk_run = false;
 	}
-	return r;
+	return 0;
 }
 
 static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
@@ -1435,15 +1417,17 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 	struct device_node *np = dev->of_node;
 
 	pdata->en_gpio = of_get_named_gpio(np, "qcom,nq-ven", 0);
-	if ((!gpio_is_valid(pdata->en_gpio)))
-		return -EINVAL;
+	if (pdata->en_gpio < 0)
+		return pdata->en_gpio;
 	disable_ctrl = pdata->en_gpio;
 
 	pdata->irq_gpio = of_get_named_gpio(np, "qcom,nq-irq", 0);
-	if ((!gpio_is_valid(pdata->irq_gpio)))
-		return -EINVAL;
+	if (pdata->irq_gpio < 0)
+		return pdata->irq_gpio;
 
 	pdata->firm_gpio = of_get_named_gpio(np, "qcom,nq-firm", 0);
+	if (pdata->firm_gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	if (!gpio_is_valid(pdata->firm_gpio)) {
 		dev_warn(dev,
 			"FIRM GPIO <OPTIONAL> error getting from OF node\n");
@@ -1451,6 +1435,8 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 	}
 
 	pdata->ese_gpio = of_get_named_gpio(np, "qcom,nq-esepwr", 0);
+	if (pdata->ese_gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	if (!gpio_is_valid(pdata->ese_gpio)) {
 		dev_warn(dev,
 			"ese GPIO <OPTIONAL> error getting from OF node\n");
@@ -1483,7 +1469,9 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 
 	pdata->clkreq_gpio = of_get_named_gpio(np, "qcom,nq-clkreq", 0);
 
-	// return success as above properties are optional
+	if (pdata->clkreq_gpio < 0)
+		return pdata->clkreq_gpio;
+
 	return 0;
 }
 
@@ -1546,6 +1534,13 @@ static int nqx_probe(struct i2c_client *client,
 		goto err_free_data;
 	}
 	nqx_dev->client = client;
+	if (platform_data->clk_pin_voting) {
+		nqx_dev->s_clk = devm_clk_get(&client->dev, "ref_clk");
+		if (IS_ERR(nqx_dev->s_clk)) {
+			r = PTR_ERR(nqx_dev->s_clk);
+			goto err_free_dev;
+		}
+	}
 	nqx_dev->kbuflen = MAX_BUFFER_SIZE;
 	nqx_dev->kbuf = kzalloc(MAX_BUFFER_SIZE, GFP_KERNEL);
 	if (!nqx_dev->kbuf) {
@@ -1624,37 +1619,17 @@ static int nqx_probe(struct i2c_client *client,
 			"%s: firm gpio not provided\n", __func__);
 		goto err_irq_gpio;
 	}
+	nqx_dev->ese_gpio = -EINVAL;
 	if (gpio_is_valid(platform_data->ese_gpio)) {
-		r = gpio_request(platform_data->ese_gpio,
-				"nfc-ese_pwr");
-		if (r) {
-			nqx_dev->ese_gpio = -EINVAL;
-			dev_err(&client->dev,
-				"%s: unable to request nfc ese gpio [%d]\n",
-					__func__, platform_data->ese_gpio);
-			/* ese gpio optional so we should continue */
-		} else {
-			nqx_dev->ese_gpio = platform_data->ese_gpio;
-			r = gpio_direction_output(platform_data->ese_gpio, 0);
-			if (r) {
-				/*
-				 * free ese gpio and set invalid
-				 * to avoid further use
-				 */
-				gpio_free(platform_data->ese_gpio);
-				nqx_dev->ese_gpio = -EINVAL;
-				dev_err(&client->dev,
-					"%s: cannot set direction for nfc ese gpio [%d]\n",
-					__func__, platform_data->ese_gpio);
-				/* ese gpio optional so we should continue */
-			}
-		}
-	} else {
-		nqx_dev->ese_gpio = -EINVAL;
-		dev_err(&client->dev,
-			"%s: ese gpio not provided\n", __func__);
-		/* ese gpio optional so we should continue */
+		/* The eSE power line is optional only if the board omits it. */
+		r = gpio_request_one(platform_data->ese_gpio, GPIOF_OUT_INIT_LOW,
+				     "nfc-ese_pwr");
+		if (r)
+			goto err_firm_gpio;
+
+		nqx_dev->ese_gpio = platform_data->ese_gpio;
 	}
+
 	if (gpio_is_valid(platform_data->clkreq_gpio)) {
 		r = gpio_request(platform_data->clkreq_gpio,
 			"nfc_clkreq_gpio");
@@ -1674,6 +1649,7 @@ static int nqx_probe(struct i2c_client *client,
 	} else {
 		dev_err(&client->dev,
 			"%s: clkreq gpio not provided\n", __func__);
+		r = -EINVAL;
 		goto err_ese_gpio;
 	}
 
@@ -1701,6 +1677,7 @@ static int nqx_probe(struct i2c_client *client,
 	if (IS_ERR(nqx_dev->nqx_class)) {
 		dev_err(&client->dev,
 			"%s: failed to register device class\n", __func__);
+		r = PTR_ERR(nqx_dev->nqx_class);
 		goto err_class_create;
 	}
 
@@ -1716,6 +1693,7 @@ static int nqx_probe(struct i2c_client *client,
 	if (IS_ERR(nqx_dev->nqx_device)) {
 		dev_err(&client->dev,
 			"%s: failed to create the device\n", __func__);
+		r = PTR_ERR(nqx_dev->nqx_device);
 		goto err_device_create;
 	}
 
@@ -1824,9 +1802,8 @@ err_free_data:
 	if (client->dev.of_node)
 		devm_kfree(&client->dev, platform_data);
 err_platform_data:
-	dev_err(&client->dev,
-	"%s: probing nqxx failed, check hardware\n",
-		 __func__);
+	if (r != -EPROBE_DEFER)
+		dev_err(&client->dev, "NFCC probe failed: %d\n", r);
 	return r;
 }
 
@@ -1850,6 +1827,7 @@ static int nqx_remove(struct i2c_client *client)
 		ret = nfc_ldo_unvote(nqx_dev);
 		regulator_put(nqx_dev->reg);
 	}
+	nqx_clock_deselect(nqx_dev);
 	unregister_reboot_notifier(&nfcc_notifier);
 	free_irq(client->irq, nqx_dev);
 	cdev_del(&nqx_dev->c_dev);
@@ -1860,7 +1838,7 @@ static int nqx_remove(struct i2c_client *client)
 	mutex_destroy(&nqx_dev->dev_ref_mutex);
 	gpio_free(nqx_dev->clkreq_gpio);
 	/* optional gpio, not sure was configured in probe */
-	if (nqx_dev->ese_gpio > 0)
+	if (gpio_is_valid(nqx_dev->ese_gpio))
 		gpio_free(nqx_dev->ese_gpio);
 	gpio_free(nqx_dev->firm_gpio);
 	gpio_free(nqx_dev->irq_gpio);
