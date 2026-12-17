@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2018-2020 Oplus. All rights reserved.
+
+config OPLUS_RECORD_MDMRST
+	bool "Oplus modem restart reporting"
+	depends on OF && MSM_SUBSYSTEM_RESTART && QCOM_SMEM=y
+	help
+	  Report modem crashes through the Oplus misc devices. Read the
+	  latest reason from /dev/mdmreason and the low byte of the crash
+	  count from /dev/mdmrst. The modem's qcom,smem-id property selects
+	  the shared memory item containing the reason.

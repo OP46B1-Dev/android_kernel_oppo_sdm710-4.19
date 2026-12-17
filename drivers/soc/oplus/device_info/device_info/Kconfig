@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2018-2020 Oplus. All rights reserved.
+
+config OPLUS_DEVICE_INFO
+	bool "OPLUS device information"
+	depends on OPLUS_OPROJECT && IIO=y
+	help
+	  Read the sub-board ID voltage through the PMIC ADC. Publish board
+	  and panel information under /proc/devinfo for vendor services.
+	  The ADC channel is selected by the board's io-channels property.
+	  Select this on the OPPO Reno (project 18097).
