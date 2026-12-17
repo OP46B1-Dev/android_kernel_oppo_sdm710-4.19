@@ -97,6 +97,23 @@ __attribute__((weak)) int notify_prevention_handle(struct kernel_grip_info* grip
 }
 
 /*******Part3:Function  Area********************************/
+static int tp_set_face_detect(struct touchpanel_data *ts, int mode)
+{
+	int ret;
+	int state = 0;
+
+	ret = ts->ts_ops->mode_switch(ts->chip_data, MODE_FACE_DETECT, mode == 1);
+	if (ret < 0 || !mode)
+		return ret;
+
+	/* The controller only interrupts on changes. Sample it after arming. */
+	if (mode == 1 && ts->ts_ops->get_face_state)
+		state = ts->ts_ops->get_face_state(ts->chip_data);
+	input_event(ts->ps_input_dev, EV_MSC, MSC_RAW, max(state, 0));
+	input_sync(ts->ps_input_dev);
+	return 0;
+}
+
 /**
  * operate_mode_switch - switch work mode based on current params
  * @ts: touchpanel_data struct using for common driver
@@ -127,8 +144,8 @@ void operate_mode_switch(struct touchpanel_data* ts) {
                     ts->ts_ops->mode_switch(ts->chip_data, MODE_NORMAL, true);
                 if (ts->fingerprint_underscreen_support)
                     ts->ts_ops->enable_fingerprint(ts->chip_data, !!ts->fp_enable);
-                if (((ts->gesture_enable & 0x01) != 1) && ts->ts_ops->enable_gesture_mask)
-                    ts->ts_ops->enable_gesture_mask(ts->chip_data, 0);
+                if (ts->ts_ops->enable_gesture_mask)
+                    ts->ts_ops->enable_gesture_mask(ts->chip_data, ts->gesture_enable & 1);
             } else {
                 ts->ts_ops->mode_switch(ts->chip_data, MODE_GESTURE, false);
                 if (ts->mode_switch_type == SEQUENCE)
@@ -140,14 +157,6 @@ void operate_mode_switch(struct touchpanel_data* ts) {
         if (ts->ear_sense_support) {
             ts->ts_ops->mode_switch(ts->chip_data, MODE_EARSENSE, ts->es_enable == 1);
             ts->ts_ops->mode_switch(ts->chip_data, MODE_PALM_REJECTION, ts->palm_enable);
-        }
-
-        if (ts->face_detect_support) {
-            if (ts->fd_enable) {
-                input_event(ts->ps_input_dev, EV_MSC, MSC_RAW, 0);
-                input_sync(ts->ps_input_dev);
-            }
-            ts->ts_ops->mode_switch(ts->chip_data, MODE_FACE_DETECT, ts->fd_enable == 1);
         }
 
         if (ts->fingerprint_underscreen_support) {
@@ -206,6 +215,13 @@ void operate_mode_switch(struct touchpanel_data* ts) {
         }
 
         ts->ts_ops->mode_switch(ts->chip_data, MODE_NORMAL, true);
+        /* MODE_NORMAL clears the S3706 NoSleep bit. Restore it last. */
+        if (ts->face_detect_support && tp_set_face_detect(ts, ts->fd_enable) < 0 &&
+            ts->fd_enable == 1) {
+            /* Report a deferred enable failure to the proximity reader. */
+            input_event(ts->ps_input_dev, EV_MSC, MSC_RAW, -1);
+            input_sync(ts->ps_input_dev);
+        }
     }
 }
 
@@ -375,6 +391,30 @@ static void tp_geture_info_transform(struct gesture_info* gesture,
             gesture->Point_4th.y * resolution_info->LCD_HEIGHT / (resolution_info->max_y);
 }
 
+/* The Lineage touch service uses gesture IDs as offsets from key 246. */
+#define TP_GESTURE_KEY_BASE	246
+#define TP_GESTURE_MASK		GENMASK(Wgestrue, UpVee)
+
+static unsigned int tp_gesture_key(u32 mask, u32 gesture)
+{
+	if (gesture < DouTap || gesture > Wgestrue || !(mask & BIT(gesture)))
+		return 0;
+
+	if (gesture == DouTap)
+		return KEY_WAKEUP;
+
+	return TP_GESTURE_KEY_BASE + gesture;
+}
+
+static void tp_report_gesture(struct touchpanel_data *ts, int gesture)
+{
+	if (!ts->ps_input_dev)
+		return;
+
+	input_event(ts->ps_input_dev, EV_MSC, MSC_GESTURE, gesture);
+	input_sync(ts->ps_input_dev);
+}
+
 static void tp_gesture_handle(struct touchpanel_data* ts) {
     struct gesture_info gesture_info_temp;
 
@@ -418,22 +458,29 @@ static void tp_gesture_handle(struct touchpanel_data* ts) {
     if (gesture_info_temp.gesture_type != UnkownGesture &&
         gesture_info_temp.gesture_type != FingerprintDown &&
         gesture_info_temp.gesture_type != FingerprintUp) {
+        unsigned int key = tp_gesture_key(ts->gesture_mask, gesture_info_temp.gesture_type);
+
+        if (!key)
+            return;
         memcpy(&ts->gesture, &gesture_info_temp, sizeof(struct gesture_info));
 #if GESTURE_RATE_MODE
         if (ts->geature_ignore) return;
 #endif
-        input_report_key(ts->input_dev, KEY_F4, 1);
+        if (key == KEY_WAKEUP)
+            tp_report_gesture(ts, DouTap);
+        input_report_key(ts->input_dev, key, 1);
         input_sync(ts->input_dev);
-        input_report_key(ts->input_dev, KEY_F4, 0);
+        input_report_key(ts->input_dev, key, 0);
         input_sync(ts->input_dev);
-    } else if (gesture_info_temp.gesture_type == FingerprintDown) {
+    } else if (ts->fp_enable && gesture_info_temp.gesture_type == FingerprintDown) {
         ts->fp_info.touch_state = 1;
         if (ts->screenoff_fingerprint_info_support) {
             ts->fp_info.x = gesture_info_temp.Point_start.x;
             ts->fp_info.y = gesture_info_temp.Point_start.y;
         }
         opticalfp_irq_handler(&ts->fp_info);
-    } else if (gesture_info_temp.gesture_type == FingerprintUp) {
+        tp_report_gesture(ts, FingerprintDown);
+    } else if (ts->fp_enable && gesture_info_temp.gesture_type == FingerprintUp) {
         ts->fp_info.touch_state = 0;
         if (ts->screenoff_fingerprint_info_support) {
             ts->fp_info.x = gesture_info_temp.Point_start.x;
@@ -1054,9 +1101,9 @@ static void tp_work_func(struct touchpanel_data* ts) {
      */
     if (ts->ts_ops->u32_trigger_reason) {
         cur_event = ts->ts_ops->u32_trigger_reason(
-                ts->chip_data, (ts->gesture_enable || ts->fp_enable), ts->is_suspended);
+                ts->chip_data, ((ts->gesture_enable & 1) || ts->fp_enable), ts->is_suspended);
     } else {
-        cur_event = ts->ts_ops->trigger_reason(ts->chip_data, (ts->gesture_enable || ts->fp_enable),
+        cur_event = ts->ts_ops->trigger_reason(ts->chip_data, ((ts->gesture_enable & 1) || ts->fp_enable),
                                                ts->is_suspended);
     }
     if (CHK_BIT(cur_event, IRQ_TOUCH) || CHK_BIT(cur_event, IRQ_BTN_KEY) ||
@@ -1071,7 +1118,7 @@ static void tp_work_func(struct touchpanel_data* ts) {
         if (CHK_BIT(cur_event, IRQ_FW_HEALTH) && (!ts->is_suspended)) {
             health_monitor_handle(ts);
         }
-        if (CHK_BIT(cur_event, IRQ_FACE_STATE) && ts->fd_enable) {
+        if (CHK_BIT(cur_event, IRQ_FACE_STATE) && ts->fd_enable == 1 && !ts->is_suspended) {
             tp_face_detect_handle(ts);
         }
         if (CHK_BIT(cur_event, IRQ_FINGERPRINT) && ts->fp_enable) {
@@ -1432,69 +1479,110 @@ void switch_headset_state(int headset_state) {
 }
 EXPORT_SYMBOL(switch_headset_state);
 
-/*
- *    gesture_enable = 0 : disable gesture
- *    gesture_enable = 1 : enable gesture when ps is far away
- *    gesture_enable = 2 : disable gesture when ps is near
- *    gesture_enable = 3 : enable single tap gesture when ps is far away
- */
-static ssize_t proc_gesture_control_write(struct file* file, const char __user* buffer,
-                                          size_t count, loff_t* ppos) {
-    int value = 0;
-    char buf[4] = {0};
-    struct touchpanel_data* ts = PDE_DATA(file_inode(file));
+static int tp_update_gestures(struct touchpanel_data *ts, u32 mask, u32 value)
+{
+	bool enabled;
 
-    if (count > 2) return count;
-    if (!ts) return count;
+	mutex_lock(&ts->mutex);
+	if (ts->gesture_test_support && ts->gesture_test.flag) {
+		mutex_unlock(&ts->mutex);
+		return -EBUSY;
+	}
 
-    if (copy_from_user(buf, buffer, count)) {
-        TPD_INFO("%s: read proc input error.\n", __func__);
-        return count;
-    }
-    sscanf(buf, "%d", &value);
-    if (value < 0 || value > 3 || (ts->gesture_test_support && ts->gesture_test.flag)) return count;
+	/* The sensors and touch services update disjoint sets of bits. */
+	ts->gesture_mask = (ts->gesture_mask & ~mask) | (value & mask);
+	enabled = !!ts->gesture_mask;
+	if (ts->gesture_enable == enabled)
+		goto out;
 
-    mutex_lock(&ts->mutex);
-    if (ts->gesture_enable != value) {
-        ts->gesture_enable = value;
-        TPD_INFO("%s: gesture_enable = %d, is_suspended = %d\n", __func__, ts->gesture_enable,
-                 ts->is_suspended);
-        if (ts->is_incell_panel &&
-            (ts->suspend_state == TP_RESUME_EARLY_EVENT || ts->disable_gesture_ctrl) &&
-            (ts->tp_resume_order == LCD_TP_RESUME)) {
-            TPD_INFO("tp will resume, no need mode_switch in incell panel\n"); /*avoid i2c error or
-                                                                                  tp rst pulled down
-                                                                                  in lcd resume*/
-        } else if (ts->is_suspended) {
-            if (ts->fingerprint_underscreen_support && ts->fp_enable &&
-                ts->ts_ops->enable_gesture_mask) {
-                ts->ts_ops->enable_gesture_mask(ts->chip_data, (ts->gesture_enable & 0x01) == 1);
-            } else {
-                operate_mode_switch(ts);
-            }
-        }
-    } else {
-        TPD_INFO("%s: do not do same operator :%d\n", __func__, value);
-    }
-    mutex_unlock(&ts->mutex);
+	ts->gesture_enable = enabled;
+	if (!ts->is_suspended)
+		goto out;
 
-    return count;
+	if (ts->is_incell_panel && ts->tp_resume_order == LCD_TP_RESUME &&
+	    (ts->suspend_state == TP_RESUME_EARLY_EVENT || ts->disable_gesture_ctrl))
+		goto out;
+
+	if (ts->fingerprint_underscreen_support && ts->fp_enable &&
+	    ts->ts_ops->enable_gesture_mask)
+		ts->ts_ops->enable_gesture_mask(ts->chip_data, enabled);
+	else
+		operate_mode_switch(ts);
+out:
+	mutex_unlock(&ts->mutex);
+	return 0;
 }
 
-static ssize_t proc_gesture_control_read(struct file* file, char __user* user_buf, size_t count,
-                                         loff_t* ppos) {
-    int ret = 0;
-    char page[PAGESIZE] = {0};
-    struct touchpanel_data* ts = PDE_DATA(file_inode(file));
+static ssize_t proc_gesture_control_write(struct file *file, const char __user *buffer,
+					  size_t count, loff_t *ppos)
+{
+	struct touchpanel_data *ts = PDE_DATA(file_inode(file));
+	unsigned int value;
+	int ret;
 
-    if (!ts) return 0;
+	if (!count || count > 2)
+		return -EINVAL;
+	ret = kstrtouint_from_user(buffer, count, 10, &value);
+	if (ret)
+		return ret;
+	if (value > 1)
+		return -EINVAL;
 
-    TPD_DEBUG("double tap enable is: %d\n", ts->gesture_enable);
-    ret = snprintf(page, PAGESIZE - 1, "%d", ts->gesture_enable);
-    ret = simple_read_from_buffer(user_buf, count, ppos, page, strlen(page));
-
-    return ret;
+	ret = tp_update_gestures(ts, BIT(DouTap), value ? BIT(DouTap) : 0);
+	if (ret)
+		return ret;
+	return count;
 }
+
+static ssize_t proc_gesture_control_read(struct file *file, char __user *buffer,
+					 size_t count, loff_t *ppos)
+{
+	struct touchpanel_data *ts = PDE_DATA(file_inode(file));
+	char state = READ_ONCE(ts->gesture_mask) & BIT(DouTap) ? '1' : '0';
+
+	return simple_read_from_buffer(buffer, count, ppos, &state, 1);
+}
+
+/* hardware/oplus reads a hexadecimal mask and writes it back in decimal. */
+static ssize_t proc_gesture_mask_write(struct file *file, const char __user *buffer,
+				       size_t count, loff_t *ppos)
+{
+	struct touchpanel_data *ts = PDE_DATA(file_inode(file));
+	unsigned int value;
+	int ret;
+
+	if (!count || count > 6)
+		return -EINVAL;
+	ret = kstrtouint_from_user(buffer, count, 10, &value);
+	if (ret)
+		return ret;
+	if (value & ~TP_GESTURE_MASK)
+		return -EINVAL;
+
+	ret = tp_update_gestures(ts, TP_GESTURE_MASK, value);
+	if (ret)
+		return ret;
+	return count;
+}
+
+static ssize_t proc_gesture_mask_read(struct file *file, char __user *buffer,
+				      size_t count, loff_t *ppos)
+{
+	struct touchpanel_data *ts = PDE_DATA(file_inode(file));
+	u32 mask = READ_ONCE(ts->gesture_mask) & TP_GESTURE_MASK;
+	char buf[12];
+	int len;
+
+	len = scnprintf(buf, sizeof(buf), "%x\n", mask);
+	return simple_read_from_buffer(buffer, count, ppos, buf, len);
+}
+
+static const struct file_operations proc_gesture_mask_fops = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = proc_gesture_mask_read,
+	.write = proc_gesture_mask_write,
+};
 
 static ssize_t proc_coordinate_read(struct file* file, char __user* user_buf, size_t count,
                                     loff_t* ppos) {
@@ -3356,6 +3444,9 @@ static int init_touchpanel_proc(struct touchpanel_data* ts) {
             ret = -ENOMEM;
             TPD_INFO("%s: Couldn't create proc entry, %d\n", __func__, __LINE__);
         }
+        if (!proc_create_data("double_tap_enable_indep", 0666, prEntry_tp,
+                              &proc_gesture_mask_fops, ts))
+            ret = -ENOMEM;
         prEntry_tmp = proc_create_data("coordinate", 0444, prEntry_tp, &proc_coordinate_fops, ts);
         if (prEntry_tmp == NULL) {
             ret = -ENOMEM;
@@ -4230,37 +4321,33 @@ static const struct file_operations tp_earsense_selfdata_fops = {
         .owner = THIS_MODULE,
 };
 
-static ssize_t proc_fd_enable_write(struct file* file, const char __user* buffer, size_t count,
-                                    loff_t* ppos) {
-    int value = 0;
-    char buf[4] = {0};
-    struct touchpanel_data* ts = PDE_DATA(file_inode(file));
+static ssize_t proc_fd_enable_write(struct file *file, const char __user *buffer,
+				    size_t count, loff_t *ppos)
+{
+	struct touchpanel_data *ts = PDE_DATA(file_inode(file));
+	int value, ret = 0;
 
-    if (count > 2) return count;
-    if (!ts) return count;
+	if (!ts || !ts->ts_ops->mode_switch)
+		return -ENODEV;
+	if (count > 2 || kstrtoint_from_user(buffer, count, 10, &value) ||
+	    value < 0 || value > 2)
+		return -EINVAL;
 
-    if (copy_from_user(buf, buffer, count)) {
-        TPD_INFO("%s: read proc input error.\n", __func__);
-        return count;
-    }
-    sscanf(buf, "%d", &value);
-    if (value > 2) return count;
+	mutex_lock(&ts->mutex);
+	if (value != ts->fd_enable) {
+		/* Disarm even if early blank raced the userspace request. */
+		if (!ts->is_suspended &&
+		    (ts->suspend_state == TP_SPEEDUP_RESUME_COMPLETE ||
+		     (!value && ts->suspend_state == TP_SUSPEND_EARLY_EVENT)))
+			ret = tp_set_face_detect(ts, value);
+		if (ret >= 0)
+			ts->fd_enable = value;
+	}
+	mutex_unlock(&ts->mutex);
 
-    TPD_DEBUG("%s value: %d, es_enable :%d\n", __func__, value, ts->fd_enable);
-    if (value == ts->fd_enable) return count;
-
-    mutex_lock(&ts->mutex);
-    ts->fd_enable = value;
-    if (!ts->is_suspended && (ts->suspend_state == TP_SPEEDUP_RESUME_COMPLETE)) {
-        if (ts->fd_enable) {
-            input_event(ts->ps_input_dev, EV_MSC, MSC_RAW, 0);
-            input_sync(ts->ps_input_dev);
-        }
-        ts->ts_ops->mode_switch(ts->chip_data, MODE_FACE_DETECT, ts->fd_enable == 1);
-    }
-    mutex_unlock(&ts->mutex);
-
-    return count;
+	if (ret < 0)
+		return ret;
+	return count;
 }
 
 // read function of /proc/touchpanel/fd_enable
@@ -4801,8 +4888,8 @@ static int init_input_device(struct touchpanel_data* ts) {
         }
 
         ts->ps_input_dev->name = TPD_DEVICE "_ps";
-        set_bit(EV_MSC, ts->ps_input_dev->evbit);
-        set_bit(MSC_RAW, ts->ps_input_dev->mscbit);
+        input_set_capability(ts->ps_input_dev, EV_MSC, MSC_RAW);
+        input_set_capability(ts->ps_input_dev, EV_MSC, MSC_GESTURE);
     }
 
     ts->input_dev->name = TPD_DEVICE;
@@ -4817,7 +4904,11 @@ static int init_input_device(struct touchpanel_data* ts) {
     set_bit(INPUT_PROP_DIRECT, ts->input_dev->propbit);
     set_bit(BTN_TOUCH, ts->input_dev->keybit);
     if (ts->black_gesture_support) {
-        set_bit(KEY_F4, ts->input_dev->keybit);
+        unsigned int id;
+
+        input_set_capability(ts->input_dev, EV_KEY, KEY_WAKEUP);
+        for (id = UpVee; id <= Wgestrue; id++)
+            input_set_capability(ts->input_dev, EV_KEY, TP_GESTURE_KEY_BASE + id);
     }
 
     ts->kpd_input_dev->name = TPD_DEVICE "_kpd";
@@ -5949,6 +6040,7 @@ int register_common_touch_device(struct touchpanel_data* pdata) {
     ts->is_suspended = 0;
     ts->suspend_state = TP_SPEEDUP_RESUME_COMPLETE;
     ts->gesture_enable = 0;
+    ts->gesture_mask = 0;
     ts->es_enable = 0;
     ts->fd_enable = 0;
     ts->fp_enable = 0;

@@ -690,6 +690,7 @@ struct touchpanel_data {
     uint32_t irq_flags_cover; /*cover irq setting flag*/
 
     int gesture_enable; /*control state of black gesture*/
+    u32 gesture_mask;
 #if GESTURE_RATE_MODE
     int geature_ignore;
 #endif
