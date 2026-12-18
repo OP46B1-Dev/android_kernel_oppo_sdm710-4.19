@@ -130,6 +130,12 @@ static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 		fctrl->flash_state = CAM_FLASH_STATE_INIT;
 		break;
 	}
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+	case CAM_COMMON_OPCODE_BASE + 0x10: /* CAM_READ_EEPROM_SN */
+		/* CamX also tries the optional EEPROM query on a flash node. */
+		rc = -EOPNOTSUPP;
+		break;
+#endif
 	case CAM_QUERY_CAP: {
 		struct cam_flash_query_cap_info flash_cap = {0};
 
