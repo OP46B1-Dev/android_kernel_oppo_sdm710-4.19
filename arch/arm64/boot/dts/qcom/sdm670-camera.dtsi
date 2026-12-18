@@ -1156,6 +1156,7 @@
 		num-bps = <1>;
 		icp_pc_en;
 		ipe_bps_pc_en;
+		qcom,fw-implicit-map;
 		status = "okay";
 	};
 
