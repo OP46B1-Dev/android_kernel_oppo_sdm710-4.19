@@ -749,6 +749,59 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 }
 
 #ifdef CONFIG_MACH_OPLUS_OP46B1
+/* Each IMX471 defect is a big-endian 13-bit X and 12-bit Y pair. */
+static int imx471_read_defects(struct camera_io_master *io, u32 addr,
+	u32 *coords, u32 count)
+{
+	u8 data[25];
+	u32 i, n, len;
+	int rc;
+
+	while (count) {
+		n = min(count, 8U);
+		len = DIV_ROUND_UP(n * 25, 8);
+		rc = camera_io_dev_read_seq(io, addr, data,
+			CAMERA_SENSOR_I2C_TYPE_WORD,
+			CAMERA_SENSOR_I2C_TYPE_BYTE, len);
+		if (rc)
+			return rc;
+
+		for (i = 0; i < n; i++)
+			*coords++ = (get_unaligned_be32(data + 3 * i) >>
+				(7 - i)) & GENMASK(24, 0);
+		addr += len;
+		count -= n;
+	}
+
+	return 0;
+}
+
+static int imx471_read_dpc(struct cam_sensor_ctrl_t *s_ctrl)
+{
+	struct camera_io_master *io = &s_ctrl->io_master_info;
+	struct cam_imx471_dpc *dpc = &s_ctrl->imx471_dpc;
+	u32 count;
+	int rc;
+
+	memset(dpc, 0, sizeof(*dpc));
+	rc = camera_io_dev_read(io, 0x7678, &count,
+		CAMERA_SENSOR_I2C_TYPE_WORD, CAMERA_SENSOR_I2C_TYPE_BYTE);
+	if (rc)
+		return rc;
+	dpc->fd_count = min_t(u32, count & 0x7, ARRAY_SIZE(dpc->fd));
+
+	rc = camera_io_dev_read(io, 0x767a, &count,
+		CAMERA_SENSOR_I2C_TYPE_WORD, CAMERA_SENSOR_I2C_TYPE_WORD);
+	if (rc)
+		return rc;
+	dpc->sg_count = min_t(u32, count & 0x1ff, ARRAY_SIZE(dpc->sg));
+
+	rc = imx471_read_defects(io, 0x8b00, dpc->fd, dpc->fd_count);
+	if (rc)
+		return rc;
+	return imx471_read_defects(io, 0x8b10, dpc->sg, dpc->sg_count);
+}
+
 static bool cam_sensor_is_gc5035(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	return s_ctrl->soc_info.index == 2 &&
@@ -814,6 +867,13 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 		return -ENODEV;
 	}
 #ifdef CONFIG_MACH_OPLUS_OP46B1
+	if (s_ctrl->soc_info.index == 1 && slave_info->sensor_id == 0x0471) {
+		int dpc_rc = imx471_read_dpc(s_ctrl);
+
+		s_ctrl->imx471_dpc_valid = !dpc_rc;
+		if (dpc_rc)
+			CAM_WARN(CAM_SENSOR, "IMX471 DPC read failed: %d", dpc_rc);
+	}
 	if (cam_sensor_is_gc5035(s_ctrl))
 		return gc5035_read_otp(&s_ctrl->io_master_info, &s_ctrl->gc5035);
 #endif
@@ -1059,6 +1119,18 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		s_ctrl->last_flush_req = 0;
 	}
 		break;
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+	case CAM_COMMON_OPCODE_BASE + 0x0d: /* CAM_GET_DPC_DATA */
+		/* CamX also queries empty slots before the first probe. */
+		if (!s_ctrl->is_probe_succeed || !s_ctrl->imx471_dpc_valid)
+			rc = -ENODATA;
+		else if (cmd->size != sizeof(s_ctrl->imx471_dpc))
+			rc = -EINVAL;
+		else if (copy_to_user(u64_to_user_ptr(cmd->handle),
+			&s_ctrl->imx471_dpc, sizeof(s_ctrl->imx471_dpc)))
+			rc = -EFAULT;
+		break;
+#endif
 	case CAM_QUERY_CAP: {
 		struct  cam_sensor_query_cap sensor_cap;
 

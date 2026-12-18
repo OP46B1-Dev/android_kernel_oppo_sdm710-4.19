@@ -64,6 +64,16 @@ struct intf_params {
 	struct cam_req_mgr_crm_cb *crm_cb;
 };
 
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+/* Pixel coordinates returned to the Reno CamX module by CAM_GET_DPC_DATA. */
+struct cam_imx471_dpc {
+	uint32_t sg_count;
+	uint32_t sg[299];
+	uint32_t fd_count;
+	uint32_t fd[5];
+};
+#endif
+
 /**
  * struct cam_sensor_ctrl_t: Camera control structure
  * @device_name: Sensor device name
@@ -120,6 +130,8 @@ struct cam_sensor_ctrl_t {
 	bool force_low_priority_for_init_setting;
 #ifdef CONFIG_MACH_OPLUS_OP46B1
 	struct gc5035_otp gc5035;
+	struct cam_imx471_dpc imx471_dpc;
+	bool imx471_dpc_valid;
 #endif
 };
 
