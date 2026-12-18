@@ -5962,18 +5962,33 @@ static int __init arm_smmu_init(void)
 		return ret;
 
 	ret = platform_driver_register(&arm_smmu_driver);
+	if (ret)
+		goto unregister_tbu;
 #ifdef CONFIG_MSM_TZ_SMMU
 	ret = register_iommu_sec_ptbl();
+	if (ret)
+		goto unregister_smmu;
 #endif
-	registered = !ret;
+#ifdef MODULE
+	arm_smmu_legacy_bus_init();
+#endif
+	registered = true;
 	trace_smmu_init(ktime_us_delta(ktime_get(), cur));
+	return 0;
 
+#ifdef CONFIG_MSM_TZ_SMMU
+unregister_smmu:
+	platform_driver_unregister(&arm_smmu_driver);
+#endif
+unregister_tbu:
+	platform_driver_unregister(&qsmmuv500_tbu_driver);
 	return ret;
 }
 
 static void __exit arm_smmu_exit(void)
 {
-	return platform_driver_unregister(&arm_smmu_driver);
+	platform_driver_unregister(&arm_smmu_driver);
+	platform_driver_unregister(&qsmmuv500_tbu_driver);
 }
 
 subsys_initcall(arm_smmu_init);
@@ -7420,26 +7435,6 @@ static struct platform_driver qsmmuv500_tbu_driver = {
 	},
 	.probe	= qsmmuv500_tbu_probe,
 };
-
-static int __init arm_smmu_driver_init(void)
-{
-	int ret;
-
-	ret = platform_driver_register(&arm_smmu_driver);
-#ifdef MODULE
-	if (!ret)
-		arm_smmu_legacy_bus_init();
-#endif
-	return ret;
-}
-
-static void __exit arm_smmu_driver_exit(void)
-{
-	platform_driver_unregister(&arm_smmu_driver);
-}
-
-subsys_initcall(arm_smmu_driver_init);
-module_exit(arm_smmu_driver_exit);
 
 MODULE_DESCRIPTION("IOMMU API for ARM architected SMMU implementations");
 MODULE_AUTHOR("Will Deacon <will.deacon@arm.com>");
