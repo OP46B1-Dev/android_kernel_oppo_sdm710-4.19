@@ -26,6 +26,7 @@
 #include <asm/smp_plat.h>
 #include <asm/cacheflush.h>
 
+#include <soc/qcom/qtee_shmbridge.h>
 #include <soc/qcom/scm.h>
 
 #include "../thermal_core.h"
@@ -258,14 +259,16 @@ static int limits_dcvs_write(uint32_t node_id, uint32_t fn,
 			      bool enable_val1)
 {
 	int ret;
-	struct scm_desc desc_arg;
-	uint32_t *payload = NULL;
+	struct scm_desc desc_arg = { 0 };
+	struct qtee_shm shm;
+	uint32_t *payload;
 	uint32_t payload_len;
 
 	payload_len = ((enable_val1) ? 6 : 5) * sizeof(uint32_t);
-	payload = kzalloc(payload_len, GFP_KERNEL);
-	if (!payload)
-		return -ENOMEM;
+	ret = qtee_shmbridge_allocate_shm(payload_len, &shm);
+	if (ret)
+		return ret;
+	payload = shm.vaddr;
 
 	payload[0] = fn; /* algorithm */
 	payload[1] = 0; /* unused sub-algorithm */
@@ -275,7 +278,7 @@ static int limits_dcvs_write(uint32_t node_id, uint32_t fn,
 	if (enable_val1)
 		payload[5] = val1;
 
-	desc_arg.args[0] = SCM_BUFFER_PHYS(payload);
+	desc_arg.args[0] = shm.paddr;
 	desc_arg.args[1] = payload_len;
 	desc_arg.args[2] = LIMITS_NODE_DCVS;
 	desc_arg.args[3] = node_id;
@@ -286,7 +289,7 @@ static int limits_dcvs_write(uint32_t node_id, uint32_t fn,
 	dmac_flush_range(payload, (void *)payload + payload_len);
 	ret = scm_call2(SCM_SIP_FNID(SCM_SVC_LMH, LIMITS_DCVSH), &desc_arg);
 
-	kfree(payload);
+	qtee_shmbridge_free_shm(&shm);
 
 	return ret;
 }
