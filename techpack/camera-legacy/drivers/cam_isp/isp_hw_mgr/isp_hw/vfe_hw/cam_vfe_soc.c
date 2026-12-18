@@ -147,11 +147,13 @@ int cam_vfe_init_soc_resources(struct cam_hw_soc_info *soc_info,
 		goto free_soc_private;
 	}
 
-	rc = cam_soc_util_get_option_clk_by_name(soc_info,
-		CAM_VFE_DSP_CLK_NAME, &soc_private->dsp_clk,
-		&soc_private->dsp_clk_index, &soc_private->dsp_clk_rate);
-	if (rc)
-		CAM_WARN(CAM_ISP, "Option clk get failed with rc %d", rc);
+	if (!soc_private->is_ife_lite) {
+		rc = cam_soc_util_get_option_clk_by_name(soc_info,
+			CAM_VFE_DSP_CLK_NAME, &soc_private->dsp_clk,
+			&soc_private->dsp_clk_index, &soc_private->dsp_clk_rate);
+		if (rc)
+			CAM_WARN(CAM_ISP, "Option clk get failed with rc %d", rc);
+	}
 
 	rc = cam_vfe_request_platform_resource(soc_info, vfe_irq_handler,
 		irq_data);
@@ -210,10 +212,12 @@ int cam_vfe_deinit_soc_resources(struct cam_hw_soc_info *soc_info)
 		CAM_ERR(CAM_ISP,
 			"Error! Release platform resources failed rc=%d", rc);
 
-	rc = cam_soc_util_clk_put(&soc_private->dsp_clk);
-	if (rc < 0)
-		CAM_ERR(CAM_ISP,
-			"Error Put dsp clk failed rc=%d", rc);
+	if (soc_private->dsp_clk) {
+		rc = cam_soc_util_clk_put(&soc_private->dsp_clk);
+		if (rc < 0)
+			CAM_ERR(CAM_ISP,
+				"Error Put dsp clk failed rc=%d", rc);
+	}
 
 	kfree(soc_private);
 
