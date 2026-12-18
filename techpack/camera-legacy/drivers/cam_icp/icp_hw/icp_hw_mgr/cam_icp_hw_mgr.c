@@ -4441,6 +4441,15 @@ static int cam_icp_process_stream_settings(
 			(uint32_t)iova, (uint32_t)len);
 	}
 
+	/*
+	 * CICP 1.2 uses the IOVA ranges supplied at HFI init. It treats
+	 * explicit MEM_MAP and MEM_UNMAP commands as fatal protocol errors.
+	 */
+	if (icp_hw_mgr.fw_implicit_map) {
+		kfree(map_cmd);
+		return 0;
+	}
+
 	map_cmd->mem_map_request_num = cmd_mem_regions->num_regions;
 	map_cmd->user_data = 0;
 
@@ -5920,6 +5929,9 @@ static int cam_icp_mgr_alloc_devs(struct device_node *of_node)
 
 	icp_hw_mgr.icp_pc_flag = of_property_read_bool(of_node,
 		"icp_pc_en");
+
+	icp_hw_mgr.fw_implicit_map = of_property_read_bool(of_node,
+		"qcom,fw-implicit-map");
 
 	return 0;
 num_bps_failed:
