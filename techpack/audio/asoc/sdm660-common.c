@@ -5413,6 +5413,24 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		if (ret)
 			goto err;
 	} else if (!strcmp(match->data, "internal_codec")) {
+		struct device_node *codec;
+		bool ready;
+		int index;
+
+		/* The analog codec creates its digital child after ADSP boot. */
+		index = of_property_match_string(pdev->dev.of_node,
+						 "asoc-codec-names",
+						 MSM_INT_DIGITAL_CODEC);
+		if (index >= 0) {
+			codec = of_parse_phandle(pdev->dev.of_node,
+						 "asoc-codec", index);
+			if (!codec)
+				return -EINVAL;
+			ready = soc_find_component_locked(codec, NULL) != NULL;
+			of_node_put(codec);
+			if (!ready)
+				return -EPROBE_DEFER;
+		}
 		pdata->snd_card_val = INT_SND_CARD;
 		ret = msm_int_cdc_init(pdev, pdata, &card, &mbhc_cfg);
 		if (ret)
