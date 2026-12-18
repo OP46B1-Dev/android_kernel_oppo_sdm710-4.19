@@ -65,7 +65,7 @@ int32_t cam_camera_cci_i2c_read_seq(struct cam_sensor_cci_client *cci_client,
 
 	if ((addr_type >= CAMERA_SENSOR_I2C_TYPE_MAX)
 		|| (data_type >= CAMERA_SENSOR_I2C_TYPE_MAX)
-		|| (num_byte > I2C_REG_DATA_MAX)) {
+		|| (num_byte > CCI_I2C_MAX_READ)) {
 		CAM_ERR(CAM_SENSOR, "addr_type %d num_byte %d", addr_type,
 			num_byte);
 		return rc;

@@ -56,7 +56,12 @@
 /* Max bytes that can be read per CCI read transaction */
 #define CCI_READ_MAX 256
 #define CCI_I2C_READ_MAX_RETRIES 3
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+/* Reno reads its 0x3fff-byte camera calibration map in one request. */
+#define CCI_I2C_MAX_READ 16384
+#else
 #define CCI_I2C_MAX_READ 8192
+#endif
 #define CCI_I2C_MAX_WRITE 8192
 #define CCI_I2C_MAX_BYTE_COUNT 65535
 
