@@ -2383,7 +2383,7 @@ void *vidc_get_drv_data(struct device *dev)
 	if (of_find_property(dev->of_node, "sku-index", NULL)) {
 		rc = msm_vidc_read_efuse(driver_data, dev);
 		if (rc)
-			goto exit;
+			return NULL;
 	}
 
 	if (!strcmp(match->compatible, "qcom,sdm670-vidc")) {

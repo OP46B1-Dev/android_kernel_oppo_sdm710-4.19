@@ -289,6 +289,8 @@ static int read_platform_resources(struct msm_vidc_core *core,
 	if (pdev->dev.of_node) {
 		/* Target supports DT, parse from it */
 		rc = read_platform_resources_from_drv_data(core);
+		if (rc)
+			return rc;
 		rc = read_platform_resources_from_dt(&core->resources);
 	} else {
 		d_vpr_e("pdev node is NULL\n");
@@ -479,6 +481,7 @@ static int msm_vidc_probe_vidc_device(struct platform_device *pdev)
 	struct msm_vidc_core *core;
 	struct device *dev = NULL;
 	int nr = BASE_DEVICE_NUMBER;
+	u32 sku_index;
 
 	if (!vidc_driver) {
 		d_vpr_e("Invalid vidc driver\n");
@@ -495,6 +498,17 @@ static int msm_vidc_probe_vidc_device(struct platform_device *pdev)
 		rc = -EINVAL;
 		goto err_core_init;
 	}
+	if (of_find_property(pdev->dev.of_node, "sku-index", NULL)) {
+		rc = of_property_read_u32(pdev->dev.of_node, "sku-index",
+				&sku_index);
+		if (rc)
+			goto err_core_init;
+		if (sku_index != core->platform_data->sku_version) {
+			rc = -ENODEV;
+			goto err_core_init;
+		}
+	}
+
 	dev_set_drvdata(&pdev->dev, core);
 	rc = msm_vidc_initialize_core(pdev, core);
 	if (rc) {

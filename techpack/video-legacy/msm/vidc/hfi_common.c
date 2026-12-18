@@ -2888,10 +2888,8 @@ static int __check_core_registered(struct hal_device_data core,
 	struct hal_data *hal_data;
 	struct list_head *curr, *next;
 
-	if (!core.dev_count) {
-		d_vpr_e("no device Registered\n");
-		return -EINVAL;
-	}
+	if (!core.dev_count)
+		return -ENOENT;
 
 	list_for_each_safe(curr, next, &core.dev_head) {
 		device = list_entry(curr,
