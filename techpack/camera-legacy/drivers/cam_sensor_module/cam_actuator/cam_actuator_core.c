@@ -5,6 +5,7 @@
  */
 
 #include <linux/module.h>
+#include "cam_sensor_wire.h"
 #include <cam_sensor_cmn_header.h>
 #include "cam_actuator_core.h"
 #include "cam_sensor_util.h"
@@ -211,14 +212,14 @@ int32_t cam_actuator_slaveInfo_pkt_parser(struct cam_actuator_ctrl_t *a_ctrl,
 	uint32_t *cmd_buf, size_t len)
 {
 	int32_t rc = 0;
-	struct cam_cmd_i2c_info *i2c_info;
+	cam_cmd_i2c_info_wire *i2c_info;
 
-	if (!a_ctrl || !cmd_buf || (len < sizeof(struct cam_cmd_i2c_info))) {
+	if (!a_ctrl || !cmd_buf || (len < sizeof(cam_cmd_i2c_info_wire))) {
 		CAM_ERR(CAM_ACTUATOR, "Invalid Args");
 		return -EINVAL;
 	}
 
-	i2c_info = (struct cam_cmd_i2c_info *)cmd_buf;
+	i2c_info = (cam_cmd_i2c_info_wire *)cmd_buf;
 	if (a_ctrl->io_master_info.master_type == CCI_MASTER) {
 		a_ctrl->io_master_info.cci_client->cci_i2c_master =
 			a_ctrl->cci_i2c_master;
@@ -365,7 +366,7 @@ int32_t cam_actuator_establish_link(
 
 static void cam_actuator_update_req_mgr(
 	struct cam_actuator_ctrl_t *a_ctrl,
-	struct cam_packet *csl_packet)
+	cam_packet_wire *csl_packet)
 {
 	struct cam_req_mgr_add_request add_req;
 
@@ -414,7 +415,7 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 	uintptr_t generic_pkt_ptr;
 	struct common_header      *cmm_hdr = NULL;
 	struct cam_control        *ioctl_ctrl = NULL;
-	struct cam_packet         *csl_packet = NULL;
+	cam_packet_wire         *csl_packet = NULL;
 	struct cam_config_dev_cmd config;
 	struct i2c_data_settings  *i2c_data = NULL;
 	struct i2c_settings_array *i2c_reg_settings = NULL;
@@ -446,18 +447,18 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 	}
 
 	remain_len = len_of_buff;
-	if ((sizeof(struct cam_packet) > len_of_buff) ||
+	if ((sizeof(cam_packet_wire) > len_of_buff) ||
 		((size_t)config.offset >= len_of_buff -
-		sizeof(struct cam_packet))) {
+		sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_ACTUATOR,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
-			 sizeof(struct cam_packet), len_of_buff);
+			 sizeof(cam_packet_wire), len_of_buff);
 		rc = -EINVAL;
 		goto end;
 	}
 
 	remain_len -= (size_t)config.offset;
-	csl_packet = (struct cam_packet *)
+	csl_packet = (cam_packet_wire *)
 			(generic_pkt_ptr + (uint32_t)config.offset);
 
 	if (cam_packet_util_validate_packet(csl_packet,

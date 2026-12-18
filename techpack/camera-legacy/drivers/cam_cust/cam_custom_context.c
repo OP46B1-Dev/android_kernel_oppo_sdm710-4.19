@@ -723,7 +723,7 @@ static int __cam_custom_ctx_config_dev(struct cam_context *ctx,
 	struct cam_ctx_request           *req = NULL;
 	struct cam_custom_dev_ctx_req    *req_custom;
 	uintptr_t                         packet_addr;
-	struct cam_packet                *packet;
+	cam_packet_wire                *packet;
 	size_t                            len = 0;
 	struct cam_hw_prepare_update_args cfg;
 	struct cam_req_mgr_add_request    add_req;
@@ -756,7 +756,7 @@ static int __cam_custom_ctx_config_dev(struct cam_context *ctx,
 		goto free_req;
 	}
 
-	packet = (struct cam_packet *)(packet_addr + (uint32_t)cmd->offset);
+	packet = (cam_packet_wire *)(packet_addr + (uint32_t)cmd->offset);
 	CAM_DBG(CAM_CUSTOM, "pack_handle %llx", cmd->packet_handle);
 	CAM_DBG(CAM_CUSTOM, "packet address is 0x%zx", packet_addr);
 	CAM_DBG(CAM_CUSTOM, "packet with length %zu, offset 0x%llx",

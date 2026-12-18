@@ -5,6 +5,7 @@
  */
 
 #include <linux/module.h>
+#include "cam_sensor_wire.h"
 #include <linux/firmware.h>
 #include <linux/dma-contiguous.h>
 #include <cam_sensor_cmn_header.h>
@@ -257,14 +258,14 @@ static int cam_ois_slaveInfo_pkt_parser(struct cam_ois_ctrl_t *o_ctrl,
 	uint32_t *cmd_buf, size_t len)
 {
 	int32_t rc = 0;
-	struct cam_cmd_ois_info *ois_info;
+	cam_cmd_ois_info_wire *ois_info;
 
-	if (!o_ctrl || !cmd_buf || len < sizeof(struct cam_cmd_ois_info)) {
+	if (!o_ctrl || !cmd_buf || len < sizeof(cam_cmd_ois_info_wire)) {
 		CAM_ERR(CAM_OIS, "Invalid Args");
 		return -EINVAL;
 	}
 
-	ois_info = (struct cam_cmd_ois_info *)cmd_buf;
+	ois_info = (cam_cmd_ois_info_wire *)cmd_buf;
 	if (o_ctrl->io_master_info.master_type == CCI_MASTER) {
 		o_ctrl->io_master_info.cci_client->i2c_freq_mode =
 			ois_info->i2c_freq_mode;
@@ -433,7 +434,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 	uintptr_t                       generic_pkt_addr;
 	size_t                          pkt_len;
 	size_t                          remain_len = 0;
-	struct cam_packet              *csl_packet = NULL;
+	cam_packet_wire              *csl_packet = NULL;
 	size_t                          len_of_buff = 0;
 	uint32_t                       *offset = NULL, *cmd_buf;
 	struct cam_ois_soc_private     *soc_private =
@@ -454,18 +455,18 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 	}
 
 	remain_len = pkt_len;
-	if ((sizeof(struct cam_packet) > pkt_len) ||
+	if ((sizeof(cam_packet_wire) > pkt_len) ||
 		((size_t)dev_config.offset >= pkt_len -
-		sizeof(struct cam_packet))) {
+		sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_OIS,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
-			 sizeof(struct cam_packet), pkt_len);
+			 sizeof(cam_packet_wire), pkt_len);
 		cam_mem_put_cpu_buf(dev_config.packet_handle);
 		return -EINVAL;
 	}
 
 	remain_len -= (size_t)dev_config.offset;
-	csl_packet = (struct cam_packet *)
+	csl_packet = (cam_packet_wire *)
 		(generic_pkt_addr + (uint32_t)dev_config.offset);
 
 	if (cam_packet_util_validate_packet(csl_packet,

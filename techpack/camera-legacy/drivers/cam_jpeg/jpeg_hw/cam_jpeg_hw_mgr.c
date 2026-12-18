@@ -618,7 +618,7 @@ err_after_dq_free_list:
 	return rc;
 }
 
-static void cam_jpeg_mgr_print_io_bufs(struct cam_packet *packet,
+static void cam_jpeg_mgr_print_io_bufs(cam_packet_wire *packet,
 	int32_t iommu_hdl, int32_t sec_mmu_hdl, uint32_t pf_buf_info,
 	bool *mem_found)
 {
@@ -695,7 +695,7 @@ static int cam_jpeg_mgr_prepare_hw_update(void *hw_mgr_priv,
 		prepare_hw_update_args;
 	struct cam_jpeg_hw_mgr *hw_mgr = hw_mgr_priv;
 	struct cam_jpeg_hw_ctx_data *ctx_data = NULL;
-	struct cam_packet *packet = NULL;
+	cam_packet_wire *packet = NULL;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	struct cam_buf_io_cfg *io_cfg_ptr = NULL;
 	struct cam_kmd_buf_info kmd_buf;

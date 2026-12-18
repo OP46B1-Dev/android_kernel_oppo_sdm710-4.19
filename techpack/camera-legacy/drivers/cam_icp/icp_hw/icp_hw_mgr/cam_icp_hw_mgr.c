@@ -4152,7 +4152,7 @@ static int cam_icp_mgr_prepare_frame_process_cmd(
 	return 0;
 }
 
-static bool cam_icp_mgr_is_valid_inconfig(struct cam_packet *packet)
+static bool cam_icp_mgr_is_valid_inconfig(cam_packet_wire *packet)
 {
 	int i, num_in_map_entries = 0;
 	bool in_config_valid = false;
@@ -4179,7 +4179,7 @@ static bool cam_icp_mgr_is_valid_inconfig(struct cam_packet *packet)
 	return in_config_valid;
 }
 
-static bool cam_icp_mgr_is_valid_outconfig(struct cam_packet *packet)
+static bool cam_icp_mgr_is_valid_outconfig(cam_packet_wire *packet)
 {
 	int i, num_out_map_entries = 0;
 	bool out_config_valid = false;
@@ -4207,7 +4207,7 @@ static bool cam_icp_mgr_is_valid_outconfig(struct cam_packet *packet)
 	return out_config_valid;
 }
 
-static int cam_icp_mgr_pkt_validation(struct cam_packet *packet)
+static int cam_icp_mgr_pkt_validation(cam_packet_wire *packet)
 {
 	if (((packet->header.op_code & 0xff) !=
 		CAM_ICP_OPCODE_IPE_UPDATE) &&
@@ -4245,7 +4245,7 @@ static int cam_icp_mgr_pkt_validation(struct cam_packet *packet)
 }
 
 static int cam_icp_mgr_process_cmd_desc(struct cam_icp_hw_mgr *hw_mgr,
-	struct cam_packet *packet, struct cam_icp_hw_ctx_data *ctx_data,
+	cam_packet_wire *packet, struct cam_icp_hw_ctx_data *ctx_data,
 	uint32_t *fw_cmd_buf_iova_addr)
 {
 	int rc = 0;
@@ -4325,7 +4325,7 @@ static int cam_icp_mgr_process_cmd_desc(struct cam_icp_hw_mgr *hw_mgr,
 
 static int cam_icp_mgr_process_io_cfg(struct cam_icp_hw_mgr *hw_mgr,
 	struct cam_icp_hw_ctx_data *ctx_data,
-	struct cam_packet *packet,
+	cam_packet_wire *packet,
 	struct cam_hw_prepare_update_args *prepare_args,
 	int32_t index)
 {
@@ -4707,7 +4707,7 @@ static int cam_icp_packet_generic_blob_handler(void *user_data,
 }
 
 static int cam_icp_process_generic_cmd_buffer(
-	struct cam_packet *packet,
+	cam_packet_wire *packet,
 	struct cam_icp_hw_ctx_data *ctx_data,
 	int32_t index,
 	dma_addr_t *io_buf_addr)
@@ -4762,7 +4762,7 @@ static int cam_icp_mgr_process_cfg_io_cmd(
 
 static int cam_icp_mgr_update_hfi_frame_process(
 	struct cam_icp_hw_ctx_data *ctx_data,
-	struct cam_packet *packet,
+	cam_packet_wire *packet,
 	struct cam_hw_prepare_update_args *prepare_args,
 	int32_t *idx)
 {
@@ -4802,7 +4802,7 @@ static int cam_icp_mgr_update_hfi_frame_process(
 	return rc;
 }
 
-static void cam_icp_mgr_print_io_bufs(struct cam_packet *packet,
+static void cam_icp_mgr_print_io_bufs(cam_packet_wire *packet,
 	int32_t iommu_hdl, int32_t sec_mmu_hdl, uint32_t pf_buf_info,
 	bool *mem_found)
 {
@@ -4884,7 +4884,7 @@ static int cam_icp_mgr_config_stream_settings(
 {
 	int        rc = 0;
 	struct cam_icp_hw_ctx_data *ctx_data = NULL;
-	struct cam_packet *packet = NULL;
+	cam_packet_wire *packet = NULL;
 	struct cam_icp_hw_mgr *hw_mgr = hw_mgr_priv;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	struct icp_cmd_generic_blob cmd_generic_blob;
@@ -4932,7 +4932,7 @@ static int cam_icp_mgr_prepare_hw_update(void *hw_mgr_priv,
 	int32_t    idx;
 	uint32_t   fw_cmd_buf_iova_addr;
 	struct cam_icp_hw_ctx_data *ctx_data = NULL;
-	struct cam_packet *packet = NULL;
+	cam_packet_wire *packet = NULL;
 	struct hfi_cmd_ipebps_async *hfi_cmd = NULL;
 	struct cam_icp_hw_mgr *hw_mgr = hw_mgr_priv;
 	struct cam_hw_prepare_update_args *prepare_args =

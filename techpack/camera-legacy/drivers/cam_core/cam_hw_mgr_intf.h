@@ -8,6 +8,7 @@
 #define _CAM_HW_MGR_INTF_H_
 
 #include <linux/time.h>
+#include "cam_packet_wire.h"
 #include <linux/types.h>
 #include <media/cam_defs.h>
 /*
@@ -202,7 +203,7 @@ struct cam_hw_mgr_dump_pf_data {
  *
  */
 struct cam_hw_prepare_update_args {
-	struct cam_packet              *packet;
+	cam_packet_wire              *packet;
 	size_t                          remain_len;
 	void                           *ctxt_to_hw_map;
 	uint32_t                        max_hw_update_entries;
@@ -230,7 +231,7 @@ struct cam_hw_prepare_update_args {
  *
  */
 struct cam_hw_stream_setttings {
-	struct cam_packet              *packet;
+	cam_packet_wire              *packet;
 	void                           *ctxt_to_hw_map;
 	void                           *priv;
 };

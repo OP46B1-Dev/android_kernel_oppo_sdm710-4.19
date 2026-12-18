@@ -139,7 +139,7 @@ static int __cam_icp_config_dev_in_ready(struct cam_context *ctx,
 	int rc;
 	size_t len;
 	uintptr_t packet_addr;
-	struct cam_packet *packet;
+	cam_packet_wire *packet;
 	size_t remain_len = 0;
 
 	rc = cam_mem_get_cpu_buf((int32_t) cmd->packet_handle,
@@ -152,17 +152,17 @@ static int __cam_icp_config_dev_in_ready(struct cam_context *ctx,
 	}
 
 	remain_len = len;
-	if ((len < sizeof(struct cam_packet)) ||
-		(cmd->offset >= (len - sizeof(struct cam_packet)))) {
+	if ((len < sizeof(cam_packet_wire)) ||
+		(cmd->offset >= (len - sizeof(cam_packet_wire)))) {
 		CAM_ERR(CAM_CTXT,
 			"Invalid offset, len: %zu cmd offset: %llu sizeof packet: %zu",
-			len, cmd->offset, sizeof(struct cam_packet));
+			len, cmd->offset, sizeof(cam_packet_wire));
 		cam_mem_put_cpu_buf((int32_t) cmd->packet_handle);
 		return -EINVAL;
 	}
 
 	remain_len -= (size_t)cmd->offset;
-	packet = (struct cam_packet *) ((uint8_t *)packet_addr +
+	packet = (cam_packet_wire *) ((uint8_t *)packet_addr +
 		(uint32_t)cmd->offset);
 
 	rc = cam_packet_util_validate_packet(packet, remain_len);

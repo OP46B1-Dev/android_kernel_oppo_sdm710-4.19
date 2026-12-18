@@ -220,7 +220,7 @@ int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 	int                      rc = 0;
 	uintptr_t                generic_ptr;
 	uintptr_t                generic_pkt_ptr;
-	struct cam_packet       *csl_packet = NULL;
+	cam_packet_wire       *csl_packet = NULL;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	uint32_t                *cmd_buf = NULL;
 	struct cam_csiphy_info  *cam_cmd_csiphy_info = NULL;
@@ -242,18 +242,18 @@ int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 	}
 
 	remain_len = len;
-	if ((sizeof(struct cam_packet) > len) ||
-		((size_t)cfg_dev->offset >= len - sizeof(struct cam_packet))) {
+	if ((sizeof(cam_packet_wire) > len) ||
+		((size_t)cfg_dev->offset >= len - sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_CSIPHY,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
-			 sizeof(struct cam_packet), len);
+			 sizeof(cam_packet_wire), len);
 		rc = -EINVAL;
 		cam_mem_put_cpu_buf(cfg_dev->packet_handle);
 		return rc;
 	}
 
 	remain_len -= (size_t)cfg_dev->offset;
-	csl_packet = (struct cam_packet *)
+	csl_packet = (cam_packet_wire *)
 		(generic_pkt_ptr + (uint32_t)cfg_dev->offset);
 
 	if (cam_packet_util_validate_packet(csl_packet,
@@ -762,13 +762,18 @@ void cam_csiphy_shutdown(struct csiphy_device *csiphy_dev)
 static int32_t cam_csiphy_external_cmd(struct csiphy_device *csiphy_dev,
 	struct cam_config_dev_cmd *p_submit_cmd)
 {
-	struct cam_csiphy_info cam_cmd_csiphy_info;
+	struct cam_csiphy_info cam_cmd_csiphy_info = {0};
+	size_t info_size = sizeof(cam_cmd_csiphy_info);
 	int32_t rc = 0;
 	int32_t  index = -1;
 
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+	/* CONFIG_DEV_EXT carries a raw pointer without a descriptor. */
+	info_size = offsetof(struct cam_csiphy_info, mipi_flags);
+#endif
 	if (copy_from_user(&cam_cmd_csiphy_info,
 		u64_to_user_ptr(p_submit_cmd->packet_handle),
-		sizeof(struct cam_csiphy_info))) {
+		info_size)) {
 		CAM_ERR(CAM_CSIPHY, "failed to copy cam_csiphy_info\n");
 		rc = -EFAULT;
 	} else {

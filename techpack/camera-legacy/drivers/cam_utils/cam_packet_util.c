@@ -50,7 +50,7 @@ int cam_packet_util_validate_cmd_desc(struct cam_cmd_buf_desc *cmd_desc)
 	return 0;
 }
 
-int cam_packet_util_validate_packet(struct cam_packet *packet,
+int cam_packet_util_validate_packet(cam_packet_wire *packet,
 	size_t remain_len)
 {
 	size_t sum_cmd_desc = 0;
@@ -76,7 +76,7 @@ int cam_packet_util_validate_packet(struct cam_packet *packet,
 	sum_cmd_desc = packet->num_cmd_buf * sizeof(struct cam_cmd_buf_desc);
 	sum_io_cfgs = packet->num_io_configs * sizeof(struct cam_buf_io_cfg);
 	sum_patch_desc = packet->num_patches * sizeof(struct cam_patch_desc);
-	pkt_wo_payload = offsetof(struct cam_packet, payload);
+	pkt_wo_payload = offsetof(cam_packet_wire, payload);
 
 	if ((!packet->header.size) ||
 		((size_t)packet->header.size <= pkt_wo_payload) ||
@@ -95,7 +95,7 @@ int cam_packet_util_validate_packet(struct cam_packet *packet,
 	return 0;
 }
 
-int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
+int cam_packet_util_get_kmd_buffer(cam_packet_wire *packet,
 	struct cam_kmd_buf_info *kmd_buf)
 {
 	int                      rc = 0;
@@ -177,7 +177,7 @@ rel_kmd_buf:
 	return rc;
 }
 
-void cam_packet_dump_patch_info(struct cam_packet *packet,
+void cam_packet_dump_patch_info(cam_packet_wire *packet,
 	int32_t iommu_hdl, int32_t sec_mmu_hdl)
 {
 	struct cam_patch_desc *patch_desc = NULL;
@@ -232,7 +232,7 @@ void cam_packet_dump_patch_info(struct cam_packet *packet,
 	}
 }
 
-int cam_packet_util_process_patches(struct cam_packet *packet,
+int cam_packet_util_process_patches(cam_packet_wire *packet,
 	int32_t iommu_hdl, int32_t sec_mmu_hdl)
 {
 	struct cam_patch_desc *patch_desc = NULL;

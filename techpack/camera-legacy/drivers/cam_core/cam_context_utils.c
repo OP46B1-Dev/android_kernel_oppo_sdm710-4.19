@@ -5,6 +5,7 @@
  */
 
 #include <linux/debugfs.h>
+#include "cam_packet_wire.h"
 #include <linux/videodev2.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
@@ -267,7 +268,7 @@ int32_t cam_context_config_dev_to_hw(
 	size_t len;
 	struct cam_hw_stream_setttings cfg;
 	uintptr_t packet_addr;
-	struct cam_packet *packet;
+	cam_packet_wire *packet;
 
 	if (!ctx || !cmd) {
 		CAM_ERR(CAM_CTXT, "Invalid input params %pK %pK", ctx, cmd);
@@ -297,15 +298,15 @@ int32_t cam_context_config_dev_to_hw(
 		return rc;
 	}
 
-	if ((len < sizeof(struct cam_packet)) ||
-		(cmd->offset >= (len - sizeof(struct cam_packet)))) {
+	if ((len < sizeof(cam_packet_wire)) ||
+		(cmd->offset >= (len - sizeof(cam_packet_wire)))) {
 		CAM_ERR(CAM_CTXT, "Not enough buf, len : %zu offset = %llu",
 			len, cmd->offset);
 		cam_mem_put_cpu_buf((int32_t) cmd->packet_handle);
 		return -EINVAL;
 
 	}
-	packet = (struct cam_packet *) ((uint8_t *)packet_addr +
+	packet = (cam_packet_wire *) ((uint8_t *)packet_addr +
 		(uint32_t)cmd->offset);
 
 	memset(&cfg, 0, sizeof(cfg));
@@ -334,7 +335,7 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 	struct cam_ctx_request *req = NULL;
 	struct cam_hw_prepare_update_args cfg;
 	uintptr_t packet_addr;
-	struct cam_packet *packet;
+	cam_packet_wire *packet;
 	size_t len = 0;
 	size_t remain_len = 0;
 	int32_t i = 0, j = 0;
@@ -382,23 +383,23 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 		goto free_req;
 	}
 
-	if ((len < sizeof(struct cam_packet)) ||
-		(cmd->offset >= (len - sizeof(struct cam_packet)))) {
+	if ((len < sizeof(cam_packet_wire)) ||
+		(cmd->offset >= (len - sizeof(cam_packet_wire)))) {
 		CAM_ERR(CAM_CTXT, "Not enough buf");
 		cam_mem_put_cpu_buf((int32_t) cmd->packet_handle);
 		return -EINVAL;
 
 	}
 	remain_len = len;
-	if ((len < sizeof(struct cam_packet)) ||
-		((size_t)cmd->offset >= len - sizeof(struct cam_packet))) {
+	if ((len < sizeof(cam_packet_wire)) ||
+		((size_t)cmd->offset >= len - sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_CTXT, "invalid buff length: %zu or offset", len);
 		rc = -EINVAL;
 		goto free_req;
 	}
 
 	remain_len -= (size_t)cmd->offset;
-	packet = (struct cam_packet *) ((uint8_t *)packet_addr +
+	packet = (cam_packet_wire *) ((uint8_t *)packet_addr +
 		(uint32_t)cmd->offset);
 
 	if (packet->header.request_id <= ctx->last_flush_req) {
@@ -1009,7 +1010,7 @@ end:
 }
 
 int32_t cam_context_dump_pf_info_to_hw(struct cam_context *ctx,
-	struct cam_packet *packet, unsigned long iova, uint32_t buf_info,
+	cam_packet_wire *packet, unsigned long iova, uint32_t buf_info,
 	bool *mem_found)
 {
 	int rc = 0;

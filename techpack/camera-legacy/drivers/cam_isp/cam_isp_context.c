@@ -4407,7 +4407,7 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 	struct cam_ctx_request           *req = NULL;
 	struct cam_isp_ctx_req           *req_isp;
 	uintptr_t                         packet_addr;
-	struct cam_packet                *packet;
+	cam_packet_wire                *packet;
 	size_t                            len = 0;
 	size_t                            remain_len = 0;
 	struct cam_hw_prepare_update_args cfg;
@@ -4447,15 +4447,15 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 	}
 
 	remain_len = len;
-	if ((len < sizeof(struct cam_packet)) ||
-		((size_t)cmd->offset >= len - sizeof(struct cam_packet))) {
+	if ((len < sizeof(cam_packet_wire)) ||
+		((size_t)cmd->offset >= len - sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_ISP, "invalid buff length: %zu or offset", len);
 		rc = -EINVAL;
 		goto free_req;
 	}
 
 	remain_len -= (size_t)cmd->offset;
-	packet = (struct cam_packet *)(packet_addr + (uint32_t)cmd->offset);
+	packet = (cam_packet_wire *)(packet_addr + (uint32_t)cmd->offset);
 	CAM_DBG(CAM_ISP, "pack_handle %llx", cmd->packet_handle);
 	CAM_DBG(CAM_ISP, "packet address is 0x%zx", packet_addr);
 	CAM_DBG(CAM_ISP, "packet with length %zu, offset 0x%llx",

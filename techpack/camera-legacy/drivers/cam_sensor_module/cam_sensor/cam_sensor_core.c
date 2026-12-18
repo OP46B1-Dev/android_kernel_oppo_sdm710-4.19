@@ -5,6 +5,8 @@
  */
 
 #include <linux/module.h>
+#include "cam_sensor_wire.h"
+#include <asm/unaligned.h>
 #include <cam_sensor_cmn_header.h>
 #include "cam_sensor_core.h"
 #include "cam_sensor_util.h"
@@ -15,7 +17,7 @@
 
 static void cam_sensor_update_req_mgr(
 	struct cam_sensor_ctrl_t *s_ctrl,
-	struct cam_packet *csl_packet)
+	cam_packet_wire *csl_packet)
 {
 	struct cam_req_mgr_add_request add_req;
 
@@ -110,7 +112,7 @@ static int32_t cam_sensor_i2c_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 	int32_t rc = 0;
 	uintptr_t generic_ptr;
 	struct cam_control *ioctl_ctrl = NULL;
-	struct cam_packet *csl_packet = NULL;
+	cam_packet_wire *csl_packet = NULL;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	struct cam_buf_io_cfg *io_cfg = NULL;
 	struct i2c_settings_array *i2c_reg_settings = NULL;
@@ -142,18 +144,18 @@ static int32_t cam_sensor_i2c_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 	}
 
 	remain_len = len_of_buff;
-	if ((sizeof(struct cam_packet) > len_of_buff) ||
+	if ((sizeof(cam_packet_wire) > len_of_buff) ||
 		((size_t)config.offset >= len_of_buff -
-		sizeof(struct cam_packet))) {
+		sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_SENSOR,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
-			 sizeof(struct cam_packet), len_of_buff);
+			 sizeof(cam_packet_wire), len_of_buff);
 		rc = -EINVAL;
 		goto end;
 	}
 
 	remain_len -= (size_t)config.offset;
-	csl_packet = (struct cam_packet *)(generic_ptr +
+	csl_packet = (cam_packet_wire *)(generic_ptr +
 		(uint32_t)config.offset);
 
 	if ((csl_packet == NULL) || cam_packet_util_validate_packet(csl_packet,
@@ -497,24 +499,26 @@ int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 
 	switch (cmd_buf_num) {
 	case 0: {
-		struct cam_cmd_i2c_info *i2c_info = NULL;
+		const cam_cmd_i2c_info_wire *i2c_info = cmd_buf;
+		struct cam_cmd_i2c_info slave = {0};
 		struct cam_cmd_probe *probe_info;
 
 		if (remain_len <
-			(sizeof(struct cam_cmd_i2c_info) +
+			(sizeof(cam_cmd_i2c_info_wire) +
 			sizeof(struct cam_cmd_probe))) {
 			CAM_ERR(CAM_SENSOR,
 				"not enough buffer for cam_cmd_i2c_info");
 			return -EINVAL;
 		}
-		i2c_info = (struct cam_cmd_i2c_info *)cmd_buf;
-		rc = cam_sensor_update_i2c_info(i2c_info, s_ctrl, true);
+		slave.i2c_freq_mode = i2c_info->i2c_freq_mode;
+		slave.slave_addr = i2c_info->slave_addr;
+		rc = cam_sensor_update_i2c_info(&slave, s_ctrl, true);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR, "Failed in Updating the i2c Info");
 			return rc;
 		}
 		probe_info = (struct cam_cmd_probe *)
-			(cmd_buf + sizeof(struct cam_cmd_i2c_info));
+			(cmd_buf + sizeof(cam_cmd_i2c_info_wire));
 		rc = cam_sensor_update_slave_info(probe_info, s_ctrl);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR, "Updating the slave Info");
@@ -583,7 +587,7 @@ int32_t cam_handle_mem_ptr(uint64_t handle, struct cam_sensor_ctrl_t *s_ctrl)
 	uint32_t *cmd_buf;
 	void *ptr;
 	size_t len;
-	struct cam_packet *pkt = NULL;
+	cam_packet_wire *pkt = NULL;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	uintptr_t cmd_buf1 = 0;
 	uintptr_t packet = 0;
@@ -596,15 +600,16 @@ int32_t cam_handle_mem_ptr(uint64_t handle, struct cam_sensor_ctrl_t *s_ctrl)
 		return -EINVAL;
 	}
 
-	pkt = (struct cam_packet *)packet;
+	pkt = (cam_packet_wire *)packet;
 	if (pkt == NULL) {
 		CAM_ERR(CAM_SENSOR, "packet pos is invalid");
 		rc = -EINVAL;
 		goto end;
 	}
 
-	if ((len < sizeof(struct cam_packet)) ||
-		(pkt->cmd_buf_offset >= (len - sizeof(struct cam_packet)))) {
+	if ((len < sizeof(cam_packet_wire)) ||
+		cam_packet_util_validate_packet(pkt, len) ||
+		(pkt->cmd_buf_offset >= (len - sizeof(cam_packet_wire)))) {
 		CAM_ERR(CAM_SENSOR, "Not enough buf provided");
 		rc = -EINVAL;
 		goto end;
@@ -884,6 +889,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 	void *arg)
 {
 	int rc = 0, pkt_opcode = 0;
+	u32 opcode;
 	struct cam_control *cmd = (struct cam_control *)arg;
 	struct cam_sensor_power_ctrl_t *power_info = NULL;
 	if (!s_ctrl || !arg) {
@@ -893,7 +899,13 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 
 	power_info = &s_ctrl->sensordata->power_info;
 
-	if (cmd->op_code != CAM_SENSOR_PROBE_CMD) {
+	opcode = cmd->op_code;
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+	/* ColorOS puts vendor commands before CAM_SENSOR_PROBE_CMD. */
+	if (opcode == CAM_COMMON_OPCODE_BASE + 0x13)
+		opcode = CAM_SENSOR_PROBE_CMD;
+#endif
+	if (opcode != CAM_SENSOR_PROBE_CMD) {
 		if (cmd->handle_type != CAM_HANDLE_USER_POINTER) {
 			CAM_ERR(CAM_SENSOR, "Invalid handle type: %d",
 				cmd->handle_type);
@@ -902,7 +914,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 	}
 
 	mutex_lock(&(s_ctrl->cam_sensor_mutex));
-	switch (cmd->op_code) {
+	switch (opcode) {
 	case CAM_SENSOR_PROBE_CMD: {
 		if (s_ctrl->is_probe_succeed == 1) {
 			CAM_ERR(CAM_SENSOR,

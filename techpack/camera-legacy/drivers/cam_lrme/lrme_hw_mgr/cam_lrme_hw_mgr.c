@@ -77,7 +77,7 @@ static int cam_lrme_mgr_util_get_device(struct cam_lrme_hw_mgr *hw_mgr,
 	return 0;
 }
 
-static int cam_lrme_mgr_util_packet_validate(struct cam_packet *packet,
+static int cam_lrme_mgr_util_packet_validate(cam_packet_wire *packet,
 	size_t remain_len)
 {
 	struct cam_cmd_buf_desc *cmd_desc = NULL;

@@ -5,6 +5,7 @@
  */
 
 #include <linux/module.h>
+#include "cam_sensor_wire.h"
 
 #include "cam_sensor_cmn_header.h"
 #include "cam_flash_core.h"
@@ -739,9 +740,9 @@ static int32_t cam_flash_slaveInfo_pkt_parser(struct cam_flash_ctrl *fctrl,
 	uint32_t *cmd_buf, size_t len)
 {
 	int32_t rc = 0;
-	struct cam_cmd_i2c_info *i2c_info = (struct cam_cmd_i2c_info *)cmd_buf;
+	cam_cmd_i2c_info_wire *i2c_info = (cam_cmd_i2c_info_wire *)cmd_buf;
 
-	if (len < sizeof(struct cam_cmd_i2c_info)) {
+	if (len < sizeof(cam_cmd_i2c_info_wire)) {
 		CAM_ERR(CAM_FLASH, "Not enough buffer");
 		return -EINVAL;
 	}
@@ -1031,10 +1032,10 @@ int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 	uint32_t frm_offset = 0;
 	size_t len_of_buffer;
 	size_t remain_len;
-	struct cam_flash_init *flash_init = NULL;
+	cam_flash_init_wire *flash_init = NULL;
 	struct common_header  *cmn_hdr = NULL;
 	struct cam_control *ioctl_ctrl = NULL;
-	struct cam_packet *csl_packet = NULL;
+	cam_packet_wire *csl_packet = NULL;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	struct cam_config_dev_cmd config;
 	struct cam_req_mgr_add_request add_req;
@@ -1062,19 +1063,19 @@ int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 		return rc;
 	}
 	remain_len = len_of_buffer;
-	if ((sizeof(struct cam_packet) > len_of_buffer) ||
+	if ((sizeof(cam_packet_wire) > len_of_buffer) ||
 		((size_t)config.offset >= len_of_buffer -
-		sizeof(struct cam_packet))) {
+		sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_FLASH,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
-			 sizeof(struct cam_packet), len_of_buffer);
+			 sizeof(cam_packet_wire), len_of_buffer);
 		cam_mem_put_cpu_buf(config.packet_handle);
 		return -EINVAL;
 	}
 
 	remain_len -= (size_t)config.offset;
 	/* Add offset to the flash csl header */
-	csl_packet = (struct cam_packet *)(generic_ptr + config.offset);
+	csl_packet = (cam_packet_wire *)(generic_ptr + config.offset);
 
 	if (cam_packet_util_validate_packet(csl_packet,
 		remain_len)) {
@@ -1146,7 +1147,7 @@ int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 			switch (cmn_hdr->cmd_type) {
 			case CAMERA_SENSOR_FLASH_CMD_TYPE_INIT_INFO:
 				if (len_of_buffer <
-					sizeof(struct cam_flash_init)) {
+					sizeof(cam_flash_init_wire)) {
 					CAM_ERR(CAM_FLASH, "Not enough buffer");
 					cam_mem_put_cpu_buf(
 						cmd_desc[i].mem_handle);
@@ -1155,10 +1156,10 @@ int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 					return -EINVAL;
 				}
 
-				flash_init = (struct cam_flash_init *)cmd_buf;
+				flash_init = (cam_flash_init_wire *)cmd_buf;
 				fctrl->flash_type = flash_init->flash_type;
 				cmd_length_in_bytes =
-					sizeof(struct cam_flash_init);
+					sizeof(cam_flash_init_wire);
 				processed_cmd_buf_in_bytes +=
 					cmd_length_in_bytes;
 				cmd_buf += cmd_length_in_bytes/
@@ -1178,7 +1179,7 @@ int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 					return rc;
 				}
 				cmd_length_in_bytes =
-					sizeof(struct cam_cmd_i2c_info);
+					sizeof(cam_cmd_i2c_info_wire);
 				processed_cmd_buf_in_bytes +=
 					cmd_length_in_bytes;
 				cmd_buf += cmd_length_in_bytes/
@@ -1415,14 +1416,14 @@ int cam_flash_pmic_gpio_pkt_parser(
 	size_t len_of_buffer;
 	size_t remain_len;
 	struct cam_control *ioctl_ctrl = NULL;
-	struct cam_packet *csl_packet = NULL;
+	cam_packet_wire *csl_packet = NULL;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	struct common_header *cmn_hdr;
 	struct cam_config_dev_cmd config;
 	struct cam_req_mgr_add_request add_req = {0};
-	struct cam_flash_init *cam_flash_info = NULL;
-	struct cam_flash_set_rer *flash_rer_info = NULL;
-	struct cam_flash_set_on_off *flash_operation_info = NULL;
+	cam_flash_init_wire *cam_flash_info = NULL;
+	cam_flash_set_rer_wire *flash_rer_info = NULL;
+	cam_flash_set_on_off_wire *flash_operation_info = NULL;
 	struct cam_flash_query_curr *flash_query_info = NULL;
 	struct cam_flash_frame_setting *flash_data = NULL;
 	struct cam_flash_private_soc *soc_private = NULL;
@@ -1454,12 +1455,12 @@ int cam_flash_pmic_gpio_pkt_parser(
 	}
 
 	remain_len = len_of_buffer;
-	if ((sizeof(struct cam_packet) > len_of_buffer) ||
+	if ((sizeof(cam_packet_wire) > len_of_buffer) ||
 		((size_t)config.offset >= len_of_buffer -
-		sizeof(struct cam_packet))) {
+		sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_FLASH,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
-			 sizeof(struct cam_packet), len_of_buffer);
+			 sizeof(cam_packet_wire), len_of_buffer);
 		cam_mem_put_cpu_buf(config.packet_handle);
 		rc = -EINVAL;
 		return rc;
@@ -1467,7 +1468,7 @@ int cam_flash_pmic_gpio_pkt_parser(
 
 	remain_len -= (size_t)config.offset;
 	/* Add offset to the flash csl header */
-	csl_packet = (struct cam_packet *)(generic_ptr + config.offset);
+	csl_packet = (cam_packet_wire *)(generic_ptr + config.offset);
 
 	if (cam_packet_util_validate_packet(csl_packet,
 		remain_len)) {
@@ -1505,9 +1506,9 @@ int cam_flash_pmic_gpio_pkt_parser(
 			cam_mem_put_cpu_buf(config.packet_handle);
 			return rc;
 		}
-		if ((len_of_buffer < sizeof(struct cam_flash_init)) ||
+		if ((len_of_buffer < sizeof(cam_flash_init_wire)) ||
 			(cmd_desc->offset >
-			(len_of_buffer - sizeof(struct cam_flash_init)))) {
+			(len_of_buffer - sizeof(cam_flash_init_wire)))) {
 			CAM_ERR(CAM_FLASH, "Not enough buffer");
 			cam_mem_put_cpu_buf(cmd_desc->mem_handle);
 			cam_mem_put_cpu_buf(config.packet_handle);
@@ -1517,7 +1518,7 @@ int cam_flash_pmic_gpio_pkt_parser(
 		remain_len = len_of_buffer - cmd_desc->offset;
 		cmd_buf = (uint32_t *)((uint8_t *)cmd_buf_ptr +
 			cmd_desc->offset);
-		cam_flash_info = (struct cam_flash_init *)cmd_buf;
+		cam_flash_info = (cam_flash_init_wire *)cmd_buf;
 
 		switch (cam_flash_info->cmd_type) {
 		case CAMERA_SENSOR_FLASH_CMD_TYPE_INIT_INFO: {
@@ -1546,7 +1547,7 @@ int cam_flash_pmic_gpio_pkt_parser(
 		case CAMERA_SENSOR_FLASH_CMD_TYPE_INIT_FIRE: {
 			CAM_DBG(CAM_FLASH, "INIT_FIRE Operation");
 
-			if (remain_len < sizeof(struct cam_flash_set_on_off)) {
+			if (remain_len < sizeof(cam_flash_set_on_off_wire)) {
 				CAM_ERR(CAM_FLASH, "Not enough buffer");
 				cam_mem_put_cpu_buf(cmd_desc->mem_handle);
 				cam_mem_put_cpu_buf(config.packet_handle);
@@ -1555,7 +1556,7 @@ int cam_flash_pmic_gpio_pkt_parser(
 			}
 
 			flash_operation_info =
-				(struct cam_flash_set_on_off *) cmd_buf;
+				(cam_flash_set_on_off_wire *) cmd_buf;
 			if (!flash_operation_info) {
 				CAM_ERR(CAM_FLASH,
 					"flash_operation_info Null");
@@ -1668,7 +1669,7 @@ int cam_flash_pmic_gpio_pkt_parser(
 					config.packet_handle);
 				return -EINVAL;
 			}
-			if (remain_len < sizeof(struct cam_flash_set_on_off)) {
+			if (remain_len < sizeof(cam_flash_set_on_off_wire)) {
 				CAM_ERR(CAM_FLASH, "Not enough buffer");
 				cam_mem_put_cpu_buf(cmd_desc->mem_handle);
 				cam_mem_put_cpu_buf(config.packet_handle);
@@ -1677,7 +1678,7 @@ int cam_flash_pmic_gpio_pkt_parser(
 			}
 
 			flash_operation_info =
-				(struct cam_flash_set_on_off *) cmd_buf;
+				(cam_flash_set_on_off_wire *) cmd_buf;
 			if (!flash_operation_info) {
 				CAM_ERR(CAM_FLASH,
 					"flash_operation_info Null");
@@ -1750,7 +1751,7 @@ int cam_flash_pmic_gpio_pkt_parser(
 		switch (cmn_hdr->cmd_type) {
 		case CAMERA_SENSOR_FLASH_CMD_TYPE_WIDGET: {
 			CAM_DBG(CAM_FLASH, "Widget Flash Operation");
-			if (remain_len < sizeof(struct cam_flash_set_on_off)) {
+			if (remain_len < sizeof(cam_flash_set_on_off_wire)) {
 				CAM_ERR(CAM_FLASH, "Not enough buffer");
 				cam_mem_put_cpu_buf(cmd_desc->mem_handle);
 				cam_mem_put_cpu_buf(config.packet_handle);
@@ -1758,7 +1759,7 @@ int cam_flash_pmic_gpio_pkt_parser(
 				return rc;
 			}
 			flash_operation_info =
-				(struct cam_flash_set_on_off *) cmd_buf;
+				(cam_flash_set_on_off_wire *) cmd_buf;
 			if (!flash_operation_info) {
 				CAM_ERR(CAM_FLASH,
 					"flash_operation_info Null");
@@ -1834,14 +1835,14 @@ int cam_flash_pmic_gpio_pkt_parser(
 		}
 		case CAMERA_SENSOR_FLASH_CMD_TYPE_RER: {
 			rc = 0;
-			if (remain_len < sizeof(struct cam_flash_set_rer)) {
+			if (remain_len < sizeof(cam_flash_set_rer_wire)) {
 				CAM_ERR(CAM_FLASH, "Not enough buffer");
 				cam_mem_put_cpu_buf(cmd_desc->mem_handle);
 				cam_mem_put_cpu_buf(config.packet_handle);
 				rc = -EINVAL;
 				return rc;
 			}
-			flash_rer_info = (struct cam_flash_set_rer *)cmd_buf;
+			flash_rer_info = (cam_flash_set_rer_wire *)cmd_buf;
 			if (!flash_rer_info) {
 				CAM_ERR(CAM_FLASH,
 					"flash_rer_info Null");

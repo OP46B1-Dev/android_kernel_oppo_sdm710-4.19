@@ -5,6 +5,7 @@
  */
 
 #include <linux/module.h>
+#include "cam_sensor_wire.h"
 #include <linux/crc32.h>
 #include <media/cam_sensor.h>
 
@@ -383,11 +384,11 @@ static int32_t cam_eeprom_update_slaveInfo(struct cam_eeprom_ctrl_t *e_ctrl,
 {
 	int32_t                         rc = 0;
 	struct cam_eeprom_soc_private  *soc_private;
-	struct cam_cmd_i2c_info        *cmd_i2c_info = NULL;
+	cam_cmd_i2c_info_wire        *cmd_i2c_info = NULL;
 
 	soc_private =
 		(struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
-	cmd_i2c_info = (struct cam_cmd_i2c_info *)cmd_buf;
+	cmd_i2c_info = (cam_cmd_i2c_info_wire *)cmd_buf;
 	soc_private->i2c_info.slave_addr = cmd_i2c_info->slave_addr;
 	soc_private->i2c_info.i2c_freq_mode = cmd_i2c_info->i2c_freq_mode;
 
@@ -424,20 +425,20 @@ static int32_t cam_eeprom_parse_memory_map(
 	struct common_header              *cmm_hdr =
 		(struct common_header *)cmd_buf;
 	uint16_t                           cmd_length_in_bytes = 0;
-	struct cam_cmd_i2c_random_wr      *i2c_random_wr = NULL;
-	struct cam_cmd_i2c_continuous_rd  *i2c_cont_rd = NULL;
-	struct cam_cmd_conditional_wait   *i2c_poll = NULL;
-	struct cam_cmd_unconditional_wait *i2c_uncond_wait = NULL;
+	cam_cmd_i2c_random_wr_wire      *i2c_random_wr = NULL;
+	cam_cmd_i2c_continuous_rd_wire  *i2c_cont_rd = NULL;
+	cam_cmd_conditional_wait_wire   *i2c_poll = NULL;
+	cam_cmd_unconditional_wait_wire *i2c_uncond_wait = NULL;
 	size_t                             validate_size = 0;
 
-	generic_op_code = cmm_hdr->fifth_byte;
+	generic_op_code = cmm_hdr->op_code;
 
 	if (cmm_hdr->cmd_type == CAMERA_SENSOR_CMD_TYPE_I2C_RNDM_WR)
-		validate_size = sizeof(struct cam_cmd_i2c_random_wr);
+		validate_size = sizeof(cam_cmd_i2c_random_wr_wire);
 	else if (cmm_hdr->cmd_type == CAMERA_SENSOR_CMD_TYPE_I2C_CONT_RD)
-		validate_size = sizeof(struct cam_cmd_i2c_continuous_rd);
+		validate_size = sizeof(cam_cmd_i2c_continuous_rd_wire);
 	else if (cmm_hdr->cmd_type == CAMERA_SENSOR_CMD_TYPE_WAIT)
-		validate_size = sizeof(struct cam_cmd_unconditional_wait);
+		validate_size = sizeof(cam_cmd_unconditional_wait_wire);
 
 	if (remain_buf_len < validate_size ||
 	    *num_map >= (MSM_EEPROM_MAX_MEM_MAP_CNT *
@@ -447,7 +448,7 @@ static int32_t cam_eeprom_parse_memory_map(
 	}
 	switch (cmm_hdr->cmd_type) {
 	case CAMERA_SENSOR_CMD_TYPE_I2C_RNDM_WR:
-		i2c_random_wr = (struct cam_cmd_i2c_random_wr *)cmd_buf;
+		i2c_random_wr = (cam_cmd_i2c_random_wr_wire *)cmd_buf;
 		payload_count = i2c_random_wr->header.count;
 
 		if (payload_count == 0 ||
@@ -458,7 +459,7 @@ static int32_t cam_eeprom_parse_memory_map(
 			CAM_ERR(CAM_EEPROM, "OOB Error");
 			return -EINVAL;
 		}
-		cmd_length_in_bytes   = sizeof(struct cam_cmd_i2c_random_wr) +
+		cmd_length_in_bytes   = sizeof(cam_cmd_i2c_random_wr_wire) +
 			((payload_count - 1) *
 			sizeof(struct i2c_random_wr_payload));
 
@@ -484,8 +485,8 @@ static int32_t cam_eeprom_parse_memory_map(
 			cmd_length_in_bytes;
 		break;
 	case CAMERA_SENSOR_CMD_TYPE_I2C_CONT_RD:
-		i2c_cont_rd = (struct cam_cmd_i2c_continuous_rd *)cmd_buf;
-		cmd_length_in_bytes = sizeof(struct cam_cmd_i2c_continuous_rd);
+		i2c_cont_rd = (cam_cmd_i2c_continuous_rd_wire *)cmd_buf;
+		cmd_length_in_bytes = sizeof(cam_cmd_i2c_continuous_rd_wire);
 		payload_count = i2c_cont_rd->header.count;
 
 		if (payload_count >= U32_MAX - data->num_data) {
@@ -508,9 +509,9 @@ static int32_t cam_eeprom_parse_memory_map(
 			generic_op_code ==
 			CAMERA_SENSOR_WAIT_OP_SW_UCND) {
 			i2c_uncond_wait =
-				(struct cam_cmd_unconditional_wait *)cmd_buf;
+				(cam_cmd_unconditional_wait_wire *)cmd_buf;
 			cmd_length_in_bytes =
-				sizeof(struct cam_cmd_unconditional_wait);
+				sizeof(cam_cmd_unconditional_wait_wire);
 
 			if (*num_map < 1) {
 				CAM_ERR(CAM_EEPROM,
@@ -529,9 +530,9 @@ static int32_t cam_eeprom_parse_memory_map(
 			map[*num_map - 1].pageen.delay = i2c_uncond_wait->delay;
 		} else if (generic_op_code ==
 			CAMERA_SENSOR_WAIT_OP_COND) {
-			i2c_poll = (struct cam_cmd_conditional_wait *)cmd_buf;
+			i2c_poll = (cam_cmd_conditional_wait_wire *)cmd_buf;
 			cmd_length_in_bytes =
-				sizeof(struct cam_cmd_conditional_wait);
+				sizeof(cam_cmd_conditional_wait_wire);
 
 			map[*num_map].poll.addr = i2c_poll->reg_addr;
 			map[*num_map].poll.addr_type = i2c_poll->addr_type;
@@ -581,7 +582,7 @@ static struct i2c_settings_list*
 
 static int32_t cam_eeprom_handle_continuous_write(
 	struct cam_eeprom_ctrl_t *e_ctrl,
-	struct cam_cmd_i2c_continuous_wr *cam_cmd_i2c_continuous_wr,
+	cam_cmd_i2c_continuous_wr_wire *cam_cmd_i2c_continuous_wr,
 	struct i2c_settings_array *i2c_reg_settings,
 	uint32_t *cmd_length_in_bytes, int32_t *offset,
 	struct list_head **list)
@@ -601,7 +602,7 @@ static int32_t cam_eeprom_handle_continuous_write(
 		return -ENOMEM;
 	}
 
-	*cmd_length_in_bytes = (sizeof(struct i2c_rdwr_header) +
+	*cmd_length_in_bytes = (sizeof(i2c_rdwr_header_wire) +
 		sizeof(cam_cmd_i2c_continuous_wr->reg_addr) +
 		sizeof(struct cam_cmd_read) *
 		(cam_cmd_i2c_continuous_wr->header.count));
@@ -654,10 +655,10 @@ static int32_t cam_eeprom_handle_delay(
 {
 	int32_t rc = 0;
 	struct i2c_settings_list *i2c_list = NULL;
-	struct cam_cmd_unconditional_wait *cmd_uncond_wait =
-		(struct cam_cmd_unconditional_wait *) *cmd_buf;
+	cam_cmd_unconditional_wait_wire *cmd_uncond_wait =
+		(cam_cmd_unconditional_wait_wire *) *cmd_buf;
 
-	if (remain_buf_len < (sizeof(struct cam_cmd_unconditional_wait))) {
+	if (remain_buf_len < (sizeof(cam_cmd_unconditional_wait_wire))) {
 		CAM_ERR(CAM_EEPROM, "Not Enough buffer");
 		return -EINVAL;
 	}
@@ -679,10 +680,10 @@ static int32_t cam_eeprom_handle_delay(
 				cmd_uncond_wait->delay;
 		(*cmd_buf) +=
 			sizeof(
-			struct cam_cmd_unconditional_wait) / sizeof(uint32_t);
+			cam_cmd_unconditional_wait_wire) / sizeof(uint32_t);
 		(*byte_cnt) +=
 			sizeof(
-			struct cam_cmd_unconditional_wait);
+			cam_cmd_unconditional_wait_wire);
 	} else {
 		CAM_ERR(CAM_SENSOR, "Delay Rxed before any buffer: %d", offset);
 		return -EINVAL;
@@ -699,7 +700,7 @@ static int32_t cam_eeprom_handle_delay(
  * Returns success or failure
  */
 static int32_t cam_eeprom_parse_write_memory_packet(
-	struct cam_packet *csl_packet,
+	cam_packet_wire *csl_packet,
 	struct cam_eeprom_ctrl_t *e_ctrl)
 {
 	struct cam_cmd_buf_desc        *cmd_desc = NULL;
@@ -713,7 +714,7 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 	uint32_t                        processed_cmd_buf_in_bytes = 0;
 	struct common_header           *cmm_hdr = NULL;
 	uint32_t                        cmd_length_in_bytes = 0;
-	struct cam_cmd_i2c_info        *i2c_info = NULL;
+	cam_cmd_i2c_info_wire        *i2c_info = NULL;
 
 
 	offset = (uint32_t *)&csl_packet->payload;
@@ -776,13 +777,13 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 				goto end;
 			}
 			cmm_hdr = (struct common_header *)cmd_buf;
-			generic_op_code = cmm_hdr->fifth_byte;
+			generic_op_code = cmm_hdr->op_code;
 
 			switch (cmm_hdr->cmd_type) {
 			case CAMERA_SENSOR_CMD_TYPE_I2C_INFO:
-				i2c_info = (struct cam_cmd_i2c_info *)cmd_buf;
+				i2c_info = (cam_cmd_i2c_info_wire *)cmd_buf;
 				if ((remain_len - processed_cmd_buf_in_bytes) <
-					sizeof(struct cam_cmd_i2c_info)) {
+					sizeof(cam_cmd_i2c_info_wire)) {
 					CAM_ERR(CAM_EEPROM, "Not enough buf");
 					rc = -EINVAL;
 					goto end;
@@ -815,18 +816,18 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 					goto end;
 				}
 				cmd_length_in_bytes =
-					sizeof(struct cam_cmd_i2c_info);
+					sizeof(cam_cmd_i2c_info_wire);
 				processed_cmd_buf_in_bytes +=
 					cmd_length_in_bytes;
 				cmd_buf += cmd_length_in_bytes/4;
 				break;
 			case CAMERA_SENSOR_CMD_TYPE_I2C_CONT_WR: {
-				struct cam_cmd_i2c_continuous_wr
+				cam_cmd_i2c_continuous_wr_wire
 					*cam_cmd_i2c_continuous_wr =
-					(struct cam_cmd_i2c_continuous_wr *)
+					(cam_cmd_i2c_continuous_wr_wire *)
 					cmd_buf;
 				if ((remain_len - processed_cmd_buf_in_bytes) <
-				sizeof(struct cam_cmd_i2c_continuous_wr)) {
+				sizeof(cam_cmd_i2c_continuous_wr_wire)) {
 					CAM_ERR(CAM_EEPROM, "Not enough buf");
 					rc = -EINVAL;
 					goto end;
@@ -909,7 +910,7 @@ end:
  * Returns success or failure
  */
 static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
-	struct cam_packet *csl_packet)
+	cam_packet_wire *csl_packet)
 {
 	int32_t                         rc = 0;
 	int                             i = 0;
@@ -923,7 +924,7 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 	uint32_t                        processed_cmd_buf_in_bytes = 0;
 	struct common_header           *cmm_hdr = NULL;
 	uint32_t                        cmd_length_in_bytes = 0;
-	struct cam_cmd_i2c_info        *i2c_info = NULL;
+	cam_cmd_i2c_info_wire        *i2c_info = NULL;
 	int                             num_map = -1;
 	struct cam_eeprom_memory_map_t *map = NULL;
 	struct cam_eeprom_soc_private  *soc_private =
@@ -989,9 +990,9 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 			cmm_hdr = (struct common_header *)cmd_buf;
 			switch (cmm_hdr->cmd_type) {
 			case CAMERA_SENSOR_CMD_TYPE_I2C_INFO:
-				i2c_info = (struct cam_cmd_i2c_info *)cmd_buf;
+				i2c_info = (cam_cmd_i2c_info_wire *)cmd_buf;
 				if ((remain_len - processed_cmd_buf_in_bytes) <
-					sizeof(struct cam_cmd_i2c_info)) {
+					sizeof(cam_cmd_i2c_info_wire)) {
 					CAM_ERR(CAM_EEPROM, "Not enough buf");
 					rc = -EINVAL;
 					goto end;
@@ -1010,7 +1011,7 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 				rc = cam_eeprom_update_slaveInfo(e_ctrl,
 					cmd_buf);
 				cmd_length_in_bytes =
-					sizeof(struct cam_cmd_i2c_info);
+					sizeof(cam_cmd_i2c_info_wire);
 				processed_cmd_buf_in_bytes +=
 					cmd_length_in_bytes;
 				cmd_buf += cmd_length_in_bytes/
@@ -1072,7 +1073,7 @@ end:
  * Returns success or failure
  */
 static int32_t cam_eeprom_get_cal_data(struct cam_eeprom_ctrl_t *e_ctrl,
-	struct cam_packet *csl_packet)
+	cam_packet_wire *csl_packet)
 {
 	struct cam_buf_io_cfg *io_cfg;
 	uint32_t              i = 0;
@@ -1216,7 +1217,7 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 	uintptr_t                        generic_pkt_addr;
 	size_t                          pkt_len;
 	size_t                          remain_len = 0;
-	struct cam_packet              *csl_packet = NULL;
+	cam_packet_wire              *csl_packet = NULL;
 	struct cam_eeprom_soc_private  *soc_private =
 		(struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
 	struct cam_sensor_power_ctrl_t *power_info = &soc_private->power_info;
@@ -1236,19 +1237,19 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 	}
 
 	remain_len = pkt_len;
-	if ((sizeof(struct cam_packet) > pkt_len) ||
+	if ((sizeof(cam_packet_wire) > pkt_len) ||
 		((size_t)dev_config.offset >= pkt_len -
-		sizeof(struct cam_packet))) {
+		sizeof(cam_packet_wire))) {
 		CAM_ERR(CAM_EEPROM,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
-			 sizeof(struct cam_packet), pkt_len);
+			 sizeof(cam_packet_wire), pkt_len);
 		cam_mem_put_cpu_buf(dev_config.packet_handle);
 		rc = -EINVAL;
 		return rc;
 	}
 
 	remain_len -= (size_t)dev_config.offset;
-	csl_packet = (struct cam_packet *)
+	csl_packet = (cam_packet_wire *)
 		(generic_pkt_addr + (uint32_t)dev_config.offset);
 
 	if (cam_packet_util_validate_packet(csl_packet,

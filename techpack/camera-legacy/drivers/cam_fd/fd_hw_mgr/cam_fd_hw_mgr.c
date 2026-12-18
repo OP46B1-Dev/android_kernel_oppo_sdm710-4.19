@@ -24,7 +24,7 @@
 
 static struct cam_fd_hw_mgr g_fd_hw_mgr;
 
-static int cam_fd_mgr_util_packet_validate(struct cam_packet *packet,
+static int cam_fd_mgr_util_packet_validate(cam_packet_wire *packet,
 	size_t remain_len)
 {
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
@@ -465,7 +465,7 @@ static int cam_fd_packet_generic_blob_handler(void *user_data,
 }
 
 static int cam_fd_mgr_util_parse_generic_cmd_buffer(
-	struct cam_fd_hw_mgr_ctx *hw_ctx, struct cam_packet *packet,
+	struct cam_fd_hw_mgr_ctx *hw_ctx, cam_packet_wire *packet,
 	struct cam_fd_hw_cmd_prestart_args *prestart_args)
 {
 	struct cam_cmd_buf_desc *cmd_desc = NULL;

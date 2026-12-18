@@ -8,6 +8,7 @@
 #define _CAM_PACKET_UTIL_H_
 
 #include <media/cam_defs.h>
+#include "cam_packet_wire.h"
 
 /**
  * @brief                  KMD scratch buffer information
@@ -58,7 +59,7 @@ int cam_packet_util_get_cmd_mem_addr(int handle, uint32_t **buf_addr,
  * @return:                0 for success
  *                         -EINVAL for Fail
  */
-int cam_packet_util_validate_packet(struct cam_packet *packet,
+int cam_packet_util_validate_packet(cam_packet_wire *packet,
 	size_t remain_len);
 
 /**
@@ -84,7 +85,7 @@ int cam_packet_util_validate_cmd_desc(struct cam_cmd_buf_desc *cmd_desc);
  * @return:                0 for success
  *                         -EINVAL for Fail
  */
-int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
+int cam_packet_util_get_kmd_buffer(cam_packet_wire *packet,
 	struct cam_kmd_buf_info *kmd_buf_info);
 
 /**
@@ -98,7 +99,7 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
  *                      received the packet
  *
  */
-void cam_packet_dump_patch_info(struct cam_packet *packet,
+void cam_packet_dump_patch_info(cam_packet_wire *packet,
 	int32_t iommu_hdl, int32_t sec_mmu_hdl);
 
 /**
@@ -115,7 +116,7 @@ void cam_packet_dump_patch_info(struct cam_packet *packet,
  * @return:             0: Success
  *                      Negative: Failure
  */
-int cam_packet_util_process_patches(struct cam_packet *packet,
+int cam_packet_util_process_patches(cam_packet_wire *packet,
 	int32_t iommu_hdl, int32_t sec_mmu_hdl);
 
 /**
