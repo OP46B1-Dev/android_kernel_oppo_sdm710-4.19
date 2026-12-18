@@ -303,11 +303,33 @@ static int cam_unsubscribe_event(struct v4l2_fh *fh,
 	return v4l2_event_unsubscribe(fh, sub);
 }
 
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+/* ColorOS reserves nine extra vendor opcodes before the CRM range. */
+#define OP46B1_CRM_OFFSET 9
+
+struct op46b1_sched_request {
+	s32 session_hdl;
+	s32 link_hdl;
+	s32 bubble_enable;
+	s32 sync_mode;
+	s64 req_id;
+};
+
+struct op46b1_link_control {
+	s32 ops;
+	s32 session_hdl;
+	s32 num_links;
+	s32 reserved;
+	s32 link_hdls[MAX_LINKS_PER_SESSION];
+};
+#endif
+
 static long cam_private_ioctl(struct file *file, void *fh,
 	bool valid_prio, unsigned int cmd, void *arg)
 {
 	int rc;
 	struct cam_control *k_ioctl;
+	u32 opcode;
 
 	if ((!arg) || (cmd != VIDIOC_CAM_CONTROL))
 		return -EINVAL;
@@ -317,7 +339,13 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	if (!k_ioctl->handle)
 		return -EINVAL;
 
-	switch (k_ioctl->op_code) {
+	opcode = k_ioctl->op_code;
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+	if (opcode >= CAM_REQ_MGR_CREATE_SESSION + OP46B1_CRM_OFFSET &&
+	    opcode <= CAM_REQ_MGR_REQUEST_DUMP + OP46B1_CRM_OFFSET)
+		opcode -= OP46B1_CRM_OFFSET;
+#endif
+	switch (opcode) {
 	case CAM_REQ_MGR_CREATE_SESSION: {
 		struct cam_req_mgr_session_info ses_info;
 
@@ -418,12 +446,22 @@ static long cam_private_ioctl(struct file *file, void *fh,
 		break;
 
 	case CAM_REQ_MGR_SCHED_REQ: {
-		struct cam_req_mgr_sched_request sched_req;
+		struct cam_req_mgr_sched_request sched_req = {0};
 
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+		if (k_ioctl->size == sizeof(struct op46b1_sched_request)) {
+			struct op46b1_sched_request old;
+
+			if (copy_from_user(&old, u64_to_user_ptr(k_ioctl->handle),
+				sizeof(old)))
+				return -EFAULT;
+			memcpy(&sched_req, &old, offsetof(struct op46b1_sched_request, req_id));
+			sched_req.req_id = old.req_id;
+		} else
+#endif
 		if (k_ioctl->size != sizeof(sched_req))
 			return -EINVAL;
-
-		if (copy_from_user(&sched_req,
+		else if (copy_from_user(&sched_req,
 			u64_to_user_ptr(k_ioctl->handle),
 			sizeof(struct cam_req_mgr_sched_request))) {
 			return -EFAULT;
@@ -545,12 +583,22 @@ static long cam_private_ioctl(struct file *file, void *fh,
 		}
 		break;
 	case CAM_REQ_MGR_LINK_CONTROL: {
-		struct cam_req_mgr_link_control cmd;
+		struct cam_req_mgr_link_control cmd = {0};
 
+#ifdef CONFIG_MACH_OPLUS_OP46B1
+		if (k_ioctl->size == sizeof(struct op46b1_link_control)) {
+			struct op46b1_link_control old;
+
+			if (copy_from_user(&old, u64_to_user_ptr(k_ioctl->handle),
+				sizeof(old)))
+				return -EFAULT;
+			memcpy(&cmd, &old, offsetof(struct op46b1_link_control, link_hdls));
+			memcpy(cmd.link_hdls, old.link_hdls, sizeof(cmd.link_hdls));
+		} else
+#endif
 		if (k_ioctl->size != sizeof(cmd))
 			return -EINVAL;
-
-		if (copy_from_user(&cmd,
+		else if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
 			sizeof(struct cam_req_mgr_link_control))) {
 			rc = -EFAULT;
