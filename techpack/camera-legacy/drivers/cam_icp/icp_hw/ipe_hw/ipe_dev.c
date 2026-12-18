@@ -71,15 +71,18 @@ int cam_ipe_probe(struct platform_device *pdev)
 	uint32_t cam_caps;
 	uint32_t hw_idx;
 
-	of_property_read_u32(pdev->dev.of_node,
-		"cell-index", &hw_idx);
-
-	cam_cpas_get_hw_info(&query.camera_family,
-		&query.camera_version, &query.cpas_version, &cam_caps);
-	if ((!(cam_caps & CPAS_IPE1_BIT)) && (hw_idx)) {
-		CAM_ERR(CAM_ICP, "IPE1 hw idx = %d\n", hw_idx);
+	rc = of_property_read_u32(pdev->dev.of_node, "cell-index", &hw_idx);
+	if (rc)
+		return rc;
+	if (hw_idx >= ARRAY_SIZE(cam_ipe_hw_info))
 		return -EINVAL;
-	}
+
+	rc = cam_cpas_get_hw_info(&query.camera_family,
+		&query.camera_version, &query.cpas_version, &cam_caps);
+	if (rc)
+		return rc;
+	if (hw_idx == 1 && !(cam_caps & CPAS_IPE1_BIT))
+		return -ENODEV;
 
 	ipe_dev_intf = kzalloc(sizeof(struct cam_hw_intf), GFP_KERNEL);
 	if (!ipe_dev_intf)
