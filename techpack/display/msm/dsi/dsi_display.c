@@ -5005,6 +5005,43 @@ error:
 	return rc;
 }
 
+static int dsi_display_blank_event(struct notifier_block *nb,
+				   unsigned long event, void *data)
+{
+	struct dsi_display *display = container_of(nb, struct dsi_display,
+						   blank_notifier);
+	struct drm_panel_notifier *note = data;
+	int blank;
+
+	if (event != DRM_PANEL_EARLY_EVENT_BLANK || !note || !note->data)
+		return NOTIFY_DONE;
+
+	blank = *(int *)note->data;
+	if (blank == DRM_PANEL_BLANK_FPS_CHANGE)
+		return NOTIFY_DONE;
+
+	WRITE_ONCE(display->blank_state, blank);
+	sysfs_notify(&display->pdev->dev.kobj, NULL, "panel_blank");
+	return NOTIFY_OK;
+}
+
+static ssize_t panel_blank_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+
+	switch (READ_ONCE(display->blank_state)) {
+	case DRM_PANEL_BLANK_UNBLANK:
+		return scnprintf(buf, PAGE_SIZE, "on\n");
+	case DRM_PANEL_BLANK_LP:
+		return scnprintf(buf, PAGE_SIZE, "doze\n");
+	default:
+		return scnprintf(buf, PAGE_SIZE, "off\n");
+	}
+}
+
+static DEVICE_ATTR_RO(panel_blank);
+
 static struct device_attribute dev_attr_hbm;
 static struct device_attribute dev_attr_fingerprint_hbm;
 static struct device_attribute dev_attr_dc;
@@ -5340,6 +5377,21 @@ static int dsi_display_bind(struct device *dev,
 	    sysfs_create_group(&dev->kobj, &dsi_panel_group))
 		DSI_WARN("Failed to register DSI panel controls\n");
 
+	display->blank_state = display->panel->panel_initialized ||
+		display->is_cont_splash_enabled ? DRM_PANEL_BLANK_UNBLANK :
+		DRM_PANEL_BLANK_POWERDOWN;
+	display->blank_notifier.notifier_call = dsi_display_blank_event;
+	if (drm_panel_notifier_register(&display->panel->drm_panel,
+					&display->blank_notifier)) {
+		DSI_WARN("Failed to subscribe to panel events\n");
+	} else if (device_create_file(dev, &dev_attr_panel_blank)) {
+		drm_panel_notifier_unregister(&display->panel->drm_panel,
+					      &display->blank_notifier);
+		DSI_WARN("Failed to expose panel blank state\n");
+	} else {
+		display->blank_registered = true;
+	}
+
 	goto error;
 
 error_host_deinit:
@@ -5385,6 +5437,12 @@ static void dsi_display_unbind(struct device *dev,
 		return;
 	}
 
+	if (display->blank_registered) {
+		device_remove_file(dev, &dev_attr_panel_blank);
+		drm_panel_notifier_unregister(&display->panel->drm_panel,
+					      &display->blank_notifier);
+		display->blank_registered = false;
+	}
 	if (display->panel && display->panel->bl_config.hbm_enabled)
 		sysfs_remove_group(&dev->kobj, &dsi_panel_group);
 

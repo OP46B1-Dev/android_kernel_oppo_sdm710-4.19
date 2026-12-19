@@ -191,6 +191,9 @@ struct dsi_display_ext_bridge {
  */
 struct dsi_display {
 	struct platform_device *pdev;
+	struct notifier_block blank_notifier;
+	int blank_state;
+	bool blank_registered;
 	struct drm_device *drm_dev;
 	struct drm_connector *drm_conn;
 	struct drm_connector *ext_conn;
