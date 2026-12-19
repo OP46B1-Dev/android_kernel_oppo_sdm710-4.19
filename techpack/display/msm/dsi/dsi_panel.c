@@ -523,8 +523,9 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 
 	return rc;
 }
-static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
-				enum dsi_cmd_set_type type)
+
+static int dsi_panel_tx_cmd_set_alpha(struct dsi_panel *panel,
+				      enum dsi_cmd_set_type type, u8 alpha)
 {
 	int rc = 0, i = 0;
 	ssize_t len;
@@ -560,7 +561,20 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 		if (type == DSI_CMD_SET_VID_TO_CMD_SWITCH)
 			cmds->msg.flags |= MIPI_DSI_MSG_ASYNC_OVERRIDE;
 
-		len = ops->transfer(panel->host, &cmds->msg);
+		if (alpha && cmds->msg.tx_len == 22 &&
+		    *(const u8 *)cmds->msg.tx_buf == 0xb1) {
+			struct mipi_dsi_msg msg = cmds->msg;
+			const u8 *lut = msg.tx_buf;
+			u8 scaled[22] = { 0xb1 };
+			int j;
+
+			for (j = 1; j < ARRAY_SIZE(scaled); j++)
+				scaled[j] = lut[j] * (255 - alpha) / 255;
+			msg.tx_buf = scaled;
+			len = ops->transfer(panel->host, &msg);
+		} else {
+			len = ops->transfer(panel->host, &cmds->msg);
+		}
 		if (len < 0) {
 			rc = len;
 			DSI_ERR("failed to set cmds(%d), rc=%d\n", type, rc);
@@ -573,6 +587,12 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 	}
 error:
 	return rc;
+}
+
+static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
+				enum dsi_cmd_set_type type)
+{
+	return dsi_panel_tx_cmd_set_alpha(panel, type, 0);
 }
 
 static int dsi_panel_pinctrl_deinit(struct dsi_panel *panel)
@@ -734,6 +754,189 @@ error:
 	return rc;
 }
 
+/* AMS641RW01 SEED attenuation curve from the 18097 panel calibration. */
+#define DSI_SEED_DC_LEVEL 260
+
+static u8 dsi_panel_seed_alpha(int level)
+{
+	static const struct {
+		int level;
+		int alpha;
+	} curve[] = {
+		{ 0, 255 }, { 1, 252 }, { 2, 251 }, { 3, 250 }, { 4, 249 },
+		{ 5, 248 }, { 6, 247 }, { 8, 246 }, { 10, 244 }, { 15, 240 },
+		{ 20, 234 }, { 30, 224 }, { 45, 208 }, { 70, 188 },
+		{ 100, 152 }, { 120, 128 }, { 140, 112 }, { 160, 88 },
+		{ 180, 72 }, { 200, 48 }, { 220, 32 }, { 240, 16 },
+		{ DSI_SEED_DC_LEVEL, 0 },
+	};
+	int i, x, dx, dy, slope, correction;
+
+	for (i = 1; i < ARRAY_SIZE(curve); i++) {
+		if (level > curve[i].level)
+			continue;
+
+		x = level - curve[i - 1].level;
+		dx = curve[i].level - curve[i - 1].level;
+		dy = curve[i].alpha - curve[i - 1].alpha;
+		/* Preserve the signed integer rounding of the vendor curve. */
+		slope = 2 * dy * x / dx;
+		correction = 2 * x * (x - dx) / dy / -dx;
+		return curve[i - 1].alpha + slope / 2 + slope % 2 + correction;
+	}
+	return 0;
+}
+
+static int dsi_panel_apply_seed(struct dsi_panel *panel, u8 alpha)
+{
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	enum dsi_cmd_set_type type;
+	int rc;
+
+	if (!bl->seed_enabled || (!bl->seed_dirty && bl->seed_alpha == alpha))
+		return 0;
+
+	/* SEED off has no LUT. The stock DC path uses table 0 in this case. */
+	if (bl->seed_mode == 1)
+		type = DSI_CMD_SET_SEED_1;
+	else if (bl->seed_mode == 2 && !alpha)
+		type = DSI_CMD_SET_SEED_OFF;
+	else
+		type = DSI_CMD_SET_SEED_0;
+
+	if (!panel->cur_mode || !panel->cur_mode->priv_info ||
+	    !panel->cur_mode->priv_info->cmd_sets[type].count)
+		return -EOPNOTSUPP;
+
+	rc = dsi_panel_tx_cmd_set_alpha(panel, type, alpha);
+	bl->seed_dirty = !!rc;
+	if (!rc)
+		bl->seed_alpha = alpha;
+	return rc;
+}
+
+static int dsi_panel_restore_backlight(struct dsi_panel *panel)
+{
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	u8 alpha = 0;
+	int rc;
+
+	if (bl->seed_enabled && bl->dc_dimming && bl->scaled_level > 1 &&
+	    bl->scaled_level < DSI_SEED_DC_LEVEL)
+		alpha = dsi_panel_seed_alpha(bl->scaled_level);
+
+	/* Darken the LUT before raising DBV. Lower DBV before restoring it. */
+	if (alpha) {
+		rc = dsi_panel_apply_seed(panel, alpha);
+		if (rc)
+			return rc;
+	}
+	rc = dsi_panel_update_backlight(panel, alpha ? DSI_SEED_DC_LEVEL :
+					 bl->scaled_level);
+	if (!rc && !alpha && bl->scaled_level)
+		rc = dsi_panel_apply_seed(panel, 0);
+	if (!rc)
+		bl->restore_level = false;
+
+	return rc;
+}
+
+/* Serialize DCS brightness, HBM and low power transitions with panel_lock. */
+static int dsi_panel_apply_hbm(struct dsi_panel *panel, enum dsi_hbm_mode mode)
+{
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	enum dsi_cmd_set_type type;
+	bool restored = false;
+	int rc;
+
+	if (atomic_read(&panel->esd_recovery_pending))
+		return -EAGAIN;
+
+	/* Only fingerprint illumination can override doze brightness. */
+	if ((bl->in_aod && mode != DSI_HBM_FINGERPRINT) ||
+	    (!bl->in_aod && !bl->scaled_level))
+		mode = DSI_HBM_OFF;
+
+	if (mode != bl->hbm_mode || bl->hbm_retry) {
+		switch (mode) {
+		case DSI_HBM_SUNLIGHT:
+			type = DSI_CMD_SET_NORMAL_HBM_ON;
+			break;
+		case DSI_HBM_FINGERPRINT:
+			type = bl->in_aod ? DSI_CMD_SET_AOD_HBM_ON :
+					    DSI_CMD_SET_HBM_ON;
+			break;
+		case DSI_HBM_OFF:
+			type = bl->in_aod ? DSI_CMD_SET_AOD_HBM_OFF :
+					    DSI_CMD_SET_HBM_OFF;
+			break;
+		default:
+			return -EINVAL;
+		}
+
+		if (!panel->cur_mode || !panel->cur_mode->priv_info ||
+		    !panel->cur_mode->priv_info->cmd_sets[type].count)
+			return -EOPNOTSUPP;
+
+		if (!bl->in_aod && mode != DSI_HBM_OFF) {
+			rc = dsi_panel_apply_seed(panel, 0);
+			if (rc)
+				return rc;
+		}
+
+		/*
+		 * AMS641RW01 HBM_OFF resets BD and 53 but has no 51. Program
+		 * the target DBV and SEED before dropping out of fingerprint
+		 * HBM. Still send OFF on failure and retry the restore below.
+		 */
+		if (type == DSI_CMD_SET_HBM_OFF &&
+		    bl->hbm_mode == DSI_HBM_FINGERPRINT)
+			restored = !dsi_panel_restore_backlight(panel);
+
+		/* A failed stream may already have changed part of the panel. */
+		rc = dsi_panel_tx_cmd_set(panel, type);
+		bl->hbm_retry = !!rc;
+		if (rc)
+			return rc;
+
+		bl->hbm_mode = mode;
+		bl->restore_level = !restored;
+	}
+
+	if (bl->in_aod || mode != DSI_HBM_OFF || !bl->restore_level)
+		return 0;
+
+	return dsi_panel_restore_backlight(panel);
+}
+
+int dsi_panel_update_hbm_locked(struct dsi_panel *panel)
+{
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	enum dsi_hbm_mode mode = bl->hbm_request;
+
+	lockdep_assert_held(&panel->panel_lock);
+	if (bl->fingerprint_hbm)
+		mode = DSI_HBM_FINGERPRINT;
+	else if (mode == DSI_HBM_OFF && bl->sunlight_hbm)
+		mode = DSI_HBM_SUNLIGHT;
+
+	return dsi_panel_apply_hbm(panel, mode);
+}
+
+int dsi_panel_set_hbm(struct dsi_panel *panel, enum dsi_hbm_mode mode)
+{
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	if (panel->panel_initialized) {
+		panel->bl_config.hbm_request = mode;
+		rc = dsi_panel_update_hbm_locked(panel);
+	}
+	mutex_unlock(&panel->panel_lock);
+
+	return rc;
+}
+
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 {
 	int rc = 0;
@@ -748,7 +951,15 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 		rc = backlight_device_set_brightness(bl->raw_bd, bl_lvl);
 		break;
 	case DSI_BACKLIGHT_DCS:
-		rc = dsi_panel_update_backlight(panel, bl_lvl);
+		if (bl->hbm_enabled) {
+			/* Apply the panel floor after scaling, preserving screen-off. */
+			WRITE_ONCE(bl->scaled_level, bl_lvl ?
+				   max(bl_lvl, bl->bl_min_level) : 0);
+			bl->restore_level = true;
+			rc = dsi_panel_update_hbm_locked(panel);
+		} else {
+			rc = dsi_panel_update_backlight(panel, bl_lvl);
+		}
 		break;
 	case DSI_BACKLIGHT_EXTERNAL:
 		break;
@@ -1830,6 +2041,14 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command",
 	"qcom,mdss-dsi-qsync-on-commands",
 	"qcom,mdss-dsi-qsync-off-commands",
+	"qcom,mdss-dsi-normal-hbm-on-command",
+	"qcom,mdss-dsi-hbm-on-command",
+	"qcom,mdss-dsi-hbm-off-command",
+	"qcom,mdss-dsi-aod-hbm-on-command",
+	"qcom,mdss-dsi-aod-hbm-off-command",
+	"qcom,mdss-dsi-seed-0-command",
+	"qcom,mdss-dsi-seed-1-command",
+	"qcom,mdss-dsi-seed-off-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1856,6 +2075,14 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
+	"qcom,mdss-dsi-normal-hbm-on-command-state",
+	"qcom,mdss-dsi-hbm-on-command-state",
+	"qcom,mdss-dsi-hbm-off-command-state",
+	"qcom,mdss-dsi-aod-hbm-on-command-state",
+	"qcom,mdss-dsi-aod-hbm-off-command-state",
+	"qcom,mdss-dsi-seed-0-command-state",
+	"qcom,mdss-dsi-seed-1-command-state",
+	"qcom,mdss-dsi-seed-off-command-state",
 };
 
 static int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -2356,6 +2583,10 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 		panel->bl_config.type = DSI_BACKLIGHT_WLED;
 	} else if (!strcmp(bl_type, "bl_ctrl_dcs")) {
 		panel->bl_config.type = DSI_BACKLIGHT_DCS;
+		panel->bl_config.hbm_enabled = utils->read_bool(utils->data,
+				"qcom,mdss-dsi-hbm-enabled");
+		panel->bl_config.seed_enabled = panel->bl_config.hbm_enabled &&
+			utils->read_bool(utils->data, "qcom,mdss-dsi-seed-enabled");
 	} else if (!strcmp(bl_type, "bl_ctrl_external")) {
 		panel->bl_config.type = DSI_BACKLIGHT_EXTERNAL;
 	} else {
@@ -4055,6 +4286,14 @@ error:
 	return rc;
 }
 
+static bool dsi_panel_uses_lp1_for_aod(struct dsi_panel *panel)
+{
+	return panel->bl_config.hbm_enabled && panel->cur_mode &&
+		panel->cur_mode->priv_info &&
+		panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_LP1].count &&
+		!panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_LP2].count;
+}
+
 int dsi_panel_set_lp1(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -4068,6 +4307,10 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 	if (!panel->panel_initialized)
 		goto exit;
 
+	/* LP2 uses the same panel state. Do not blank an active AOD again. */
+	if (panel->bl_config.in_aod && dsi_panel_uses_lp1_for_aod(panel))
+		goto exit;
+
 	/*
 	 * Consider LP1->LP2->LP1.
 	 * If the panel is already in LP mode, do not need to
@@ -4079,7 +4322,26 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		panel->power_mode != SDE_MODE_DPMS_LP2)
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_IDLE);
+	if (panel->bl_config.hbm_mode != DSI_HBM_OFF ||
+	    panel->bl_config.hbm_retry) {
+		rc = dsi_panel_apply_hbm(panel, DSI_HBM_OFF);
+		if (rc)
+			goto exit;
+	}
+
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
+	/*
+	 * AMS641RW01 exits sleep in LP1 with the display still off.
+	 * Finish the sequence even when the doze brightness is unchanged.
+	 */
+	if (!rc && dsi_panel_uses_lp1_for_aod(panel))
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_POST_ON);
+	if (!rc && panel->bl_config.hbm_enabled) {
+		panel->bl_config.in_aod = true;
+		panel->bl_config.seed_dirty = true;
+		panel->bl_config.seed_alpha = 0;
+		panel->bl_config.hbm_request = DSI_HBM_OFF;
+	}
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
 		       panel->name, rc);
@@ -4101,7 +4363,15 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 	if (!panel->panel_initialized)
 		goto exit;
 
+	/* Panels with only one doze sequence use LP1 for direct LP2 entry. */
+	if (!panel->bl_config.in_aod && dsi_panel_uses_lp1_for_aod(panel)) {
+		mutex_unlock(&panel->panel_lock);
+		return dsi_panel_set_lp1(panel);
+	}
+
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
+	if (!rc && panel->bl_config.hbm_enabled)
+		panel->bl_config.in_aod = true;
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP2 cmd, rc=%d\n",
 		       panel->name, rc);
@@ -4132,6 +4402,14 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_NORMAL);
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
+	if (!rc && panel->bl_config.hbm_enabled) {
+		/* NOLP resets HBM. Replay the committed state at kickoff. */
+		panel->bl_config.in_aod = false;
+		panel->bl_config.hbm_mode = DSI_HBM_OFF;
+		panel->bl_config.hbm_retry = false;
+		panel->bl_config.hbm_request = DSI_HBM_OFF;
+		panel->bl_config.restore_level = true;
+	}
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
 		       panel->name, rc);
@@ -4556,6 +4834,15 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	}
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
+	panel->bl_config.in_aod = false;
+	panel->bl_config.fingerprint_hbm = false;
+	panel->bl_config.hbm_mode = DSI_HBM_OFF;
+	panel->bl_config.hbm_request = DSI_HBM_OFF;
+	panel->bl_config.hbm_retry = false;
+	panel->bl_config.seed_alpha = 0;
+	panel->bl_config.seed_dirty = true;
+	panel->bl_config.scaled_level = 0;
+	panel->bl_config.restore_level = false;
 
 	mutex_unlock(&panel->panel_lock);
 	return rc;

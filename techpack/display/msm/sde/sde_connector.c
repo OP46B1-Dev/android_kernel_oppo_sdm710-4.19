@@ -56,6 +56,11 @@ static const struct drm_prop_enum_list e_power_mode[] = {
 	{SDE_MODE_DPMS_LP2,	"LP2"},
 	{SDE_MODE_DPMS_OFF,	"OFF"},
 };
+static const struct drm_prop_enum_list e_hbm[] = {
+	{DSI_HBM_OFF, "Off"},
+	{DSI_HBM_SUNLIGHT, "Sunlight"},
+	{DSI_HBM_FINGERPRINT, "Fingerprint"},
+};
 static const struct drm_prop_enum_list e_qsync_mode[] = {
 	{SDE_RM_QSYNC_DISABLED,	"none"},
 	{SDE_RM_QSYNC_CONTINUOUS_MODE,	"continuous"},
@@ -797,8 +802,18 @@ int sde_connector_pre_kickoff(struct drm_connector *connector)
 		goto end;
 	}
 
+	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI &&
+	    display->panel->bl_config.hbm_enabled) {
+		/* Apply after LP and backlight scale, including after a reset. */
+		rc = dsi_panel_set_hbm(display->panel,
+				sde_connector_get_property(connector->state,
+							CONNECTOR_PROP_HBM));
+		if (rc)
+			goto end;
+	}
+
 	if (!c_conn->ops.pre_kickoff)
-		return 0;
+		goto end;
 
 	params.rois = &c_state->rois;
 	params.hdr_meta = &c_state->hdr_meta;
@@ -807,9 +822,9 @@ int sde_connector_pre_kickoff(struct drm_connector *connector)
 
 	rc = c_conn->ops.pre_kickoff(connector, c_conn->display, &params);
 
+end:
 	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI)
 		display->queue_cmd_waits = false;
-end:
 	return rc;
 }
 
@@ -2458,6 +2473,12 @@ static int _sde_connector_install_properties(struct drm_device *dev,
 
 	if (connector_type == DRM_MODE_CONNECTOR_DSI) {
 		dsi_display = (struct dsi_display *)(display);
+		if (dsi_display && dsi_display->panel &&
+		    dsi_display->panel->bl_config.hbm_enabled)
+			msm_property_install_enum(&c_conn->property_info,
+					"HBM", 0, 0, e_hbm, ARRAY_SIZE(e_hbm),
+					CONNECTOR_PROP_HBM);
+
 		if (dsi_display && dsi_display->panel &&
 			dsi_display->panel->hdr_props.hdr_enabled == true) {
 			msm_property_install_blob(&c_conn->property_info,

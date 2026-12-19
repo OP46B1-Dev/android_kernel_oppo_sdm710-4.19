@@ -197,7 +197,7 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	struct dsi_panel *panel;
 	u32 bl_scale, bl_scale_sv;
 	u64 bl_temp;
-	int rc = 0;
+	int rc = 0, clk_rc;
 
 	if (dsi_display == NULL || dsi_display->panel == NULL)
 		return -EINVAL;
@@ -233,12 +233,13 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	if (rc)
 		DSI_ERR("unable to set backlight\n");
 
-	rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
+	clk_rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
 			DSI_CORE_CLK, DSI_CLK_OFF);
-	if (rc) {
+	if (clk_rc) {
 		DSI_ERR("[%s] failed to disable DSI core clocks, rc=%d\n",
-		       dsi_display->name, rc);
-		goto error;
+		       dsi_display->name, clk_rc);
+		if (!rc)
+			rc = clk_rc;
 	}
 
 error:
@@ -5004,6 +5005,131 @@ error:
 	return rc;
 }
 
+static struct device_attribute dev_attr_hbm;
+static struct device_attribute dev_attr_fingerprint_hbm;
+static struct device_attribute dev_attr_dc;
+static struct device_attribute dev_attr_color_mode;
+
+static unsigned int dsi_panel_control_get(struct dsi_backlight_config *bl,
+					  struct device_attribute *attr)
+{
+	if (attr == &dev_attr_hbm)
+		return bl->sunlight_hbm;
+	if (attr == &dev_attr_fingerprint_hbm)
+		return bl->fingerprint_hbm;
+	if (attr == &dev_attr_dc)
+		return bl->dc_dimming;
+	return bl->seed_mode;
+}
+
+static void dsi_panel_control_set(struct dsi_backlight_config *bl,
+				  struct device_attribute *attr, u32 value)
+{
+	if (attr == &dev_attr_hbm) {
+		bl->sunlight_hbm = value;
+	} else if (attr == &dev_attr_fingerprint_hbm) {
+		bl->fingerprint_hbm = value;
+	} else {
+		if (attr == &dev_attr_dc)
+			bl->dc_dimming = value;
+		else
+			bl->seed_mode = value;
+		bl->seed_dirty = true;
+		bl->restore_level = true;
+	}
+}
+
+static ssize_t dsi_panel_control_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+	struct dsi_panel *panel = display->panel;
+	u32 value;
+
+	mutex_lock(&panel->panel_lock);
+	value = dsi_panel_control_get(&panel->bl_config, attr);
+	mutex_unlock(&panel->panel_lock);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", value);
+}
+
+static ssize_t dsi_panel_control_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+	struct dsi_panel *panel = display->panel;
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	u32 value, old;
+	int rc, clk_rc;
+
+	rc = kstrtouint(buf, 10, &value);
+	if (rc)
+		return rc;
+	if (value > (attr == &dev_attr_color_mode ? 2 : 1))
+		return -EINVAL;
+
+	mutex_lock(&panel->panel_lock);
+	old = dsi_panel_control_get(bl, attr);
+	dsi_panel_control_set(bl, attr, value);
+
+	/* Cache settings until the next backlight or low-power transition. */
+	if (!panel->panel_initialized)
+		goto out;
+
+	rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+			DSI_ALL_CLKS, DSI_CLK_ON);
+	if (rc) {
+		if (attr != &dev_attr_fingerprint_hbm || value)
+			dsi_panel_control_set(bl, attr, old);
+		goto out;
+	}
+
+	rc = dsi_panel_update_hbm_locked(panel);
+	/* A finger-up must stay deasserted even if DCS needs a retry. */
+	if (rc && (attr != &dev_attr_fingerprint_hbm || value)) {
+		dsi_panel_control_set(bl, attr, old);
+		dsi_panel_update_hbm_locked(panel);
+	}
+	clk_rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+			DSI_ALL_CLKS, DSI_CLK_OFF);
+	if (!rc)
+		rc = clk_rc;
+out:
+	mutex_unlock(&panel->panel_lock);
+	return rc ? rc : count;
+}
+
+static DEVICE_ATTR(hbm, 0644, dsi_panel_control_show, dsi_panel_control_store);
+static DEVICE_ATTR(fingerprint_hbm, 0644, dsi_panel_control_show,
+		   dsi_panel_control_store);
+static DEVICE_ATTR(dc, 0644, dsi_panel_control_show, dsi_panel_control_store);
+static DEVICE_ATTR(color_mode, 0644, dsi_panel_control_show,
+		   dsi_panel_control_store);
+
+static struct attribute *dsi_panel_attrs[] = {
+	&dev_attr_hbm.attr,
+	&dev_attr_fingerprint_hbm.attr,
+	&dev_attr_dc.attr,
+	&dev_attr_color_mode.attr,
+	NULL,
+};
+
+static umode_t dsi_panel_attr_visible(struct kobject *kobj,
+				      struct attribute *attr, int index)
+{
+	struct dsi_display *display = dev_get_drvdata(kobj_to_dev(kobj));
+
+	if ((attr == &dev_attr_dc.attr || attr == &dev_attr_color_mode.attr) &&
+	    !display->panel->bl_config.seed_enabled)
+		return 0;
+	return attr->mode;
+}
+
+static const struct attribute_group dsi_panel_group = {
+	.attrs = dsi_panel_attrs,
+	.is_visible = dsi_panel_attr_visible,
+};
+
 /**
  * dsi_display_bind - bind dsi device with controlling device
  * @dev:        Pointer to base of platform device
@@ -5210,6 +5336,10 @@ static int dsi_display_bind(struct device *dev,
 	/* register te irq handler */
 	dsi_display_register_te_irq(display);
 
+	if (display->panel->bl_config.hbm_enabled &&
+	    sysfs_create_group(&dev->kobj, &dsi_panel_group))
+		DSI_WARN("Failed to register DSI panel controls\n");
+
 	goto error;
 
 error_host_deinit:
@@ -5254,6 +5384,9 @@ static void dsi_display_unbind(struct device *dev,
 		DSI_ERR("invalid display\n");
 		return;
 	}
+
+	if (display->panel && display->panel->bl_config.hbm_enabled)
+		sysfs_remove_group(&dev->kobj, &dsi_panel_group);
 
 	mutex_lock(&display->display_lock);
 

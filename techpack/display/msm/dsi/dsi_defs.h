@@ -281,6 +281,14 @@ enum dsi_dyn_clk_feature_type {
  * @DSI_CMD_SET_POST_TIMING_SWITCH:        Post timing switch
  * @DSI_CMD_SET_QSYNC_ON                   Enable qsync mode
  * @DSI_CMD_SET_QSYNC_OFF                  Disable qsync mode
+ * @DSI_CMD_SET_NORMAL_HBM_ON: Enable sunlight boost
+ * @DSI_CMD_SET_HBM_ON: Enable fingerprint illumination
+ * @DSI_CMD_SET_HBM_OFF: Disable high brightness
+ * @DSI_CMD_SET_AOD_HBM_ON: Illuminate fingerprint in AOD
+ * @DSI_CMD_SET_AOD_HBM_OFF: Restore AOD brightness
+ * @DSI_CMD_SET_SEED_0: Apply the default Samsung color table
+ * @DSI_CMD_SET_SEED_1: Apply the natural Samsung color table
+ * @DSI_CMD_SET_SEED_OFF: Disable color correction
  * @DSI_CMD_SET_MAX
  */
 enum dsi_cmd_set_type {
@@ -307,6 +315,14 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_POST_TIMING_SWITCH,
 	DSI_CMD_SET_QSYNC_ON,
 	DSI_CMD_SET_QSYNC_OFF,
+	DSI_CMD_SET_NORMAL_HBM_ON,
+	DSI_CMD_SET_HBM_ON,
+	DSI_CMD_SET_HBM_OFF,
+	DSI_CMD_SET_AOD_HBM_ON,
+	DSI_CMD_SET_AOD_HBM_OFF,
+	DSI_CMD_SET_SEED_0,
+	DSI_CMD_SET_SEED_1,
+	DSI_CMD_SET_SEED_OFF,
 	DSI_CMD_SET_MAX
 };
 

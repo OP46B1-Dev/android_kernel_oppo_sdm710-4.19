@@ -203,6 +203,7 @@ enum msm_mdp_conn_property {
 	CONNECTOR_PROP_CMD_FRAME_TRIGGER_MODE,
 
 	/* total # of properties */
+	CONNECTOR_PROP_HBM,
 	CONNECTOR_PROP_COUNT
 };
 

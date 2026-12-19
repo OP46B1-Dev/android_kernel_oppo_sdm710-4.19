@@ -111,6 +111,12 @@ struct dsi_panel_phy_props {
 	enum dsi_panel_rotation rotation;
 };
 
+enum dsi_hbm_mode {
+	DSI_HBM_OFF,
+	DSI_HBM_SUNLIGHT,
+	DSI_HBM_FINGERPRINT,
+};
+
 struct dsi_backlight_config {
 	enum dsi_backlight_type type;
 	enum bl_update_flag bl_update;
@@ -119,6 +125,20 @@ struct dsi_backlight_config {
 	u32 bl_max_level;
 	u32 brightness_max_level;
 	u32 bl_level;
+	u32 scaled_level;
+	bool hbm_enabled;
+	bool seed_enabled;
+	bool dc_dimming;
+	bool seed_dirty;
+	u8 seed_mode;
+	u8 seed_alpha;
+	bool sunlight_hbm;
+	bool fingerprint_hbm;
+	bool in_aod;
+	bool restore_level;
+	bool hbm_retry;
+	enum dsi_hbm_mode hbm_mode;
+	enum dsi_hbm_mode hbm_request;
 	u32 bl_scale;
 	u32 bl_scale_sv;
 	bool bl_inverted_dbv;
@@ -310,6 +330,9 @@ int dsi_panel_unprepare(struct dsi_panel *panel);
 int dsi_panel_post_unprepare(struct dsi_panel *panel);
 
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl);
+
+int dsi_panel_set_hbm(struct dsi_panel *panel, enum dsi_hbm_mode mode);
+int dsi_panel_update_hbm_locked(struct dsi_panel *panel);
 
 int dsi_panel_update_pps(struct dsi_panel *panel);
 
