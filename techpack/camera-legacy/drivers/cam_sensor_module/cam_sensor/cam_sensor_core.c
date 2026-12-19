@@ -1148,7 +1148,9 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 					"Fail in deleting the config settings");
 				goto release_mutex;
 			}
-			s_ctrl->sensor_state = CAM_SENSOR_CONFIG;
+			/* An in-stream update must leave CAM_STOP_DEV valid. */
+			if (s_ctrl->sensor_state != CAM_SENSOR_START)
+				s_ctrl->sensor_state = CAM_SENSOR_CONFIG;
 		}
 
 		if (s_ctrl->i2c_data.read_settings.is_settings_valid) {
