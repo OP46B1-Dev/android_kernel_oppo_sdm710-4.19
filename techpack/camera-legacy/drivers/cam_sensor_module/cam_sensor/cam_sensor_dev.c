@@ -59,6 +59,17 @@ static int cam_sensor_subdev_close(struct v4l2_subdev *sd,
 	}
 
 	mutex_lock(&(s_ctrl->cam_sensor_mutex));
+	/*
+	 * CRM passes its own video handle to all subdevices on teardown.
+	 * This releases the probe data even if CamX has already closed the
+	 * sensor node. Only V4L2 file releases consume open references.
+	 */
+	if (IS_ENABLED(CONFIG_MACH_OPLUS_OP46B1) && fh &&
+	    fh->vfh.vdev != sd->devnode) {
+		cam_sensor_shutdown(s_ctrl);
+		goto unlock;
+	}
+
 	if (s_ctrl->open_cnt <= 0) {
 		mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 		return -EINVAL;
@@ -67,8 +78,19 @@ static int cam_sensor_subdev_close(struct v4l2_subdev *sd,
 	s_ctrl->open_cnt--;
 	CAM_DBG(CAM_SENSOR, "sensor Subdev open count %d", s_ctrl->open_cnt);
 
+	/*
+	 * OP46B1 CamX reopens each sensor between probe and acquire.
+	 * Keep only an idle, successfully probed slot until CRM closes.
+	 */
+	if (IS_ENABLED(CONFIG_MACH_OPLUS_OP46B1) &&
+	    s_ctrl->is_probe_succeed &&
+	    s_ctrl->sensor_state == CAM_SENSOR_INIT &&
+	    s_ctrl->bridge_intf.device_hdl == -1)
+		goto unlock;
+
 	if (s_ctrl->open_cnt == 0)
 		cam_sensor_shutdown(s_ctrl);
+unlock:
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 
 	return 0;
