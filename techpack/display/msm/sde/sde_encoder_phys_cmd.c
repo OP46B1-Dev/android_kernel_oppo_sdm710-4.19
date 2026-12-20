@@ -5,6 +5,7 @@
 
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
 #include "sde_encoder_phys.h"
+#include "sde_crtc.h"
 #include "sde_hw_interrupts.h"
 #include "sde_core_irq.h"
 #include "sde_formats.h"
@@ -1675,8 +1676,11 @@ wait_for_idle:
 			cmd_enc->wr_ptr_wait_success, scheduler_status, rc);
 		SDE_ERROR("pp:%d failed wait_for_idle: %d\n",
 				phys_enc->hw_pp->idx - PINGPONG_0, rc);
-		if (phys_enc->enable_state == SDE_ENC_ERR_NEEDS_HW_RESET)
+		if (phys_enc->enable_state == SDE_ENC_ERR_NEEDS_HW_RESET) {
 			sde_encoder_needs_hw_reset(phys_enc->parent);
+			if (phys_enc->frame_trigger_mode == FRAME_DONE_WAIT_DEFAULT)
+				sde_crtc_set_needs_hw_reset(phys_enc->parent->crtc);
+		}
 	}
 
 	return rc;
