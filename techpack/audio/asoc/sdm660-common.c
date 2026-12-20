@@ -5374,6 +5374,44 @@ static const struct of_device_id sdm660_asoc_machine_of_match[]  = {
 	{},
 };
 
+/*
+ * The digital codec appears after ADSP boot. Voice and VoIP can defer
+ * probe until audio ION is ready. ASoC 4.19 can bind a link without its
+ * platform, permanently losing the corresponding mixer controls.
+ */
+static int msm_check_internal_components(struct device_node *np)
+{
+	static const struct {
+		const char *names;
+		const char *phandles;
+		const char *name;
+	} components[] = {
+		{ "asoc-codec-names", "asoc-codec", MSM_INT_DIGITAL_CODEC },
+		{ "asoc-platform-names", "asoc-platform", "msm-pcm-voice" },
+		{ "asoc-platform-names", "asoc-platform", "msm-voip-dsp" },
+	};
+	struct device_node *node;
+	unsigned int i;
+	bool ready;
+	int index;
+
+	for (i = 0; i < ARRAY_SIZE(components); i++) {
+		index = of_property_match_string(np, components[i].names,
+						 components[i].name);
+		if (index < 0)
+			continue;
+		node = of_parse_phandle(np, components[i].phandles, index);
+		if (!node)
+			return -EINVAL;
+		ready = soc_find_component_locked(node, NULL) != NULL;
+		of_node_put(node);
+		if (!ready)
+			return -EPROBE_DEFER;
+	}
+
+	return 0;
+}
+
 static int msm_asoc_machine_probe(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = NULL;
@@ -5413,24 +5451,10 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		if (ret)
 			goto err;
 	} else if (!strcmp(match->data, "internal_codec")) {
-		struct device_node *codec;
-		bool ready;
-		int index;
+		ret = msm_check_internal_components(pdev->dev.of_node);
+		if (ret)
+			return ret;
 
-		/* The analog codec creates its digital child after ADSP boot. */
-		index = of_property_match_string(pdev->dev.of_node,
-						 "asoc-codec-names",
-						 MSM_INT_DIGITAL_CODEC);
-		if (index >= 0) {
-			codec = of_parse_phandle(pdev->dev.of_node,
-						 "asoc-codec", index);
-			if (!codec)
-				return -EINVAL;
-			ready = soc_find_component_locked(codec, NULL) != NULL;
-			of_node_put(codec);
-			if (!ready)
-				return -EPROBE_DEFER;
-		}
 		pdata->snd_card_val = INT_SND_CARD;
 		ret = msm_int_cdc_init(pdev, pdata, &card, &mbhc_cfg);
 		if (ret)
