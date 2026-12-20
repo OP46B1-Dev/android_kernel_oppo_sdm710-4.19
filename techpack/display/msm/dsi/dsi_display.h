@@ -266,6 +266,7 @@ struct dsi_display {
 	struct work_struct fifo_underflow_work;
 	struct work_struct fifo_overflow_work;
 	struct work_struct lp_rx_timeout_work;
+	struct delayed_work fingerprint_off_work;
 
 	/* firmware panel data */
 	const struct firmware *fw;

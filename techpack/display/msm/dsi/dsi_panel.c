@@ -15,6 +15,7 @@
 #include "dsi_ctrl_hw.h"
 #include "dsi_parser.h"
 #include "sde_dbg.h"
+#include "sde_encoder.h"
 
 /**
  * topology is currently defined by a set of following 3 values:
@@ -757,22 +758,17 @@ error:
 /* AMS641RW01 SEED attenuation curve from the 18097 panel calibration. */
 #define DSI_SEED_DC_LEVEL 260
 
-static u8 dsi_panel_seed_alpha(int level)
+struct dsi_alpha_point {
+	int level;
+	int alpha;
+};
+
+static u8 dsi_panel_interpolate_alpha(const struct dsi_alpha_point *curve,
+				     int count, int level)
 {
-	static const struct {
-		int level;
-		int alpha;
-	} curve[] = {
-		{ 0, 255 }, { 1, 252 }, { 2, 251 }, { 3, 250 }, { 4, 249 },
-		{ 5, 248 }, { 6, 247 }, { 8, 246 }, { 10, 244 }, { 15, 240 },
-		{ 20, 234 }, { 30, 224 }, { 45, 208 }, { 70, 188 },
-		{ 100, 152 }, { 120, 128 }, { 140, 112 }, { 160, 88 },
-		{ 180, 72 }, { 200, 48 }, { 220, 32 }, { 240, 16 },
-		{ DSI_SEED_DC_LEVEL, 0 },
-	};
 	int i, x, dx, dy, slope, correction;
 
-	for (i = 1; i < ARRAY_SIZE(curve); i++) {
+	for (i = 1; i < count; i++) {
 		if (level > curve[i].level)
 			continue;
 
@@ -784,7 +780,42 @@ static u8 dsi_panel_seed_alpha(int level)
 		correction = 2 * x * (x - dx) / dy / -dx;
 		return curve[i - 1].alpha + slope / 2 + slope % 2 + correction;
 	}
-	return 0;
+	return curve[count - 1].alpha;
+}
+
+/* AMS641RW01 global HBM compensation, indexed by the original 10-bit DBV. */
+u8 dsi_panel_fingerprint_alpha(struct dsi_panel *panel)
+{
+	static const struct dsi_alpha_point curve[] = {
+		{ 0, 255 }, { 1, 238 }, { 2, 232 }, { 3, 230 }, { 4, 229 },
+		{ 6, 228 }, { 10, 224 }, { 20, 213 }, { 30, 206 },
+		{ 45, 198 }, { 70, 183 }, { 100, 173 }, { 150, 160 },
+		{ 227, 138 }, { 300, 128 }, { 400, 110 }, { 500, 91 },
+		{ 600, 80 }, { 800, 56 }, { 1023, 24 },
+	};
+
+	/* Sunlight mode already drives the panel at full brightness. */
+	if (!READ_ONCE(panel->bl_config.in_aod) &&
+	    (READ_ONCE(panel->bl_config.sunlight_hbm) ||
+	     READ_ONCE(panel->bl_config.hbm_request) == DSI_HBM_SUNLIGHT))
+		return 0;
+
+	return dsi_panel_interpolate_alpha(curve, ARRAY_SIZE(curve),
+			READ_ONCE(panel->bl_config.scaled_level));
+}
+
+static u8 dsi_panel_seed_alpha(int level)
+{
+	static const struct dsi_alpha_point curve[] = {
+		{ 0, 255 }, { 1, 252 }, { 2, 251 }, { 3, 250 }, { 4, 249 },
+		{ 5, 248 }, { 6, 247 }, { 8, 246 }, { 10, 244 }, { 15, 240 },
+		{ 20, 234 }, { 30, 224 }, { 45, 208 }, { 70, 188 },
+		{ 100, 152 }, { 120, 128 }, { 140, 112 }, { 160, 88 },
+		{ 180, 72 }, { 200, 48 }, { 220, 32 }, { 240, 16 },
+		{ DSI_SEED_DC_LEVEL, 0 },
+	};
+
+	return dsi_panel_interpolate_alpha(curve, ARRAY_SIZE(curve), level);
 }
 
 static int dsi_panel_apply_seed(struct dsi_panel *panel, u8 alpha)
@@ -909,27 +940,188 @@ static int dsi_panel_apply_hbm(struct dsi_panel *panel, enum dsi_hbm_mode mode)
 	return dsi_panel_restore_backlight(panel);
 }
 
+static void dsi_panel_fingerprint_notify(struct dsi_panel *panel, bool ready)
+{
+	int value = ready;
+	struct drm_panel_notifier event = { .data = &value };
+
+	lockdep_assert_held(&panel->panel_lock);
+	if (panel->bl_config.fingerprint_ready == ready)
+		return;
+
+	WRITE_ONCE(panel->bl_config.fingerprint_ready, ready);
+	drm_panel_notifier_call_chain(&panel->drm_panel,
+				      DRM_PANEL_EVENT_FINGERPRINT, &event);
+}
+
+void dsi_panel_clear_fingerprint_locked(struct dsi_panel *panel)
+{
+	lockdep_assert_held(&panel->panel_lock);
+	panel->bl_config.fingerprint_pending = false;
+	panel->bl_config.fingerprint_releasing = false;
+	WRITE_ONCE(panel->bl_config.fingerprint_masked, false);
+	dsi_panel_fingerprint_notify(panel, false);
+}
+
+static bool dsi_panel_fingerprint_requested(struct dsi_backlight_config *bl)
+{
+	return READ_ONCE(bl->fingerprint_hbm) ||
+		bl->hbm_request == DSI_HBM_FINGERPRINT;
+}
+
+/* End the session on the first unmasked frame, with a timeout fallback. */
+bool dsi_panel_defer_fingerprint_off_locked(struct dsi_panel *panel)
+{
+	struct dsi_backlight_config *bl = &panel->bl_config;
+
+	lockdep_assert_held(&panel->panel_lock);
+	if (!panel->panel_initialized || bl->in_aod ||
+	    bl->hbm_mode != DSI_HBM_FINGERPRINT ||
+	    (!bl->fingerprint_masked && !bl->fingerprint_pending))
+		return false;
+
+	bl->fingerprint_releasing = true;
+	dsi_panel_fingerprint_notify(panel, false);
+	return true;
+}
+
 int dsi_panel_update_hbm_locked(struct dsi_panel *panel)
 {
 	struct dsi_backlight_config *bl = &panel->bl_config;
-	enum dsi_hbm_mode mode = bl->hbm_request;
+	enum dsi_hbm_mode fallback;
+	bool illuminate;
+	int rc;
 
 	lockdep_assert_held(&panel->panel_lock);
-	if (bl->fingerprint_hbm)
-		mode = DSI_HBM_FINGERPRINT;
-	else if (mode == DSI_HBM_OFF && bl->sunlight_hbm)
-		mode = DSI_HBM_SUNLIGHT;
+	/* A black frame is not a valid mask for the next wake. */
+	if (!bl->in_aod && !bl->scaled_level)
+		dsi_panel_clear_fingerprint_locked(panel);
 
-	return dsi_panel_apply_hbm(panel, mode);
+	/* Cache brightness and color writes while waiting for the mask. */
+	if (bl->fingerprint_pending || bl->fingerprint_releasing)
+		return 0;
+
+	fallback = bl->sunlight_hbm || bl->hbm_request == DSI_HBM_SUNLIGHT ?
+			DSI_HBM_SUNLIGHT : DSI_HBM_OFF;
+	illuminate = bl->fingerprint_masked && dsi_panel_fingerprint_requested(bl);
+	rc = dsi_panel_apply_hbm(panel, illuminate ? DSI_HBM_FINGERPRINT : fallback);
+
+	/* A DCS stream may fail partway through, or cancellation may race the
+	 * panel's settling delay. Do not advertise a cancelled capture.
+	 */
+	if (illuminate && (rc || !dsi_panel_fingerprint_requested(bl))) {
+		int restore_rc;
+
+		dsi_panel_clear_fingerprint_locked(panel);
+		restore_rc = dsi_panel_apply_hbm(panel, fallback);
+		return rc ? rc : restore_rc;
+	}
+
+	/* Only a completed pressed frame can raise Goodix UI_READY. */
+	if (rc || bl->hbm_mode != DSI_HBM_FINGERPRINT)
+		dsi_panel_fingerprint_notify(panel, false);
+	return rc;
 }
 
-int dsi_panel_set_hbm(struct dsi_panel *panel, enum dsi_hbm_mode mode)
+/*
+ * Let HBM_ON finish its panel delay before kicking off the first mask.
+ * Otherwise the next TE can scan out dimmed pixels at normal brightness.
+ */
+int dsi_panel_prepare_fingerprint(struct dsi_panel *panel,
+				  struct drm_encoder *encoder)
 {
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	if (!panel->panel_initialized || bl->in_aod || !bl->scaled_level ||
+	    bl->fingerprint_masked || bl->fingerprint_pending ||
+	    bl->fingerprint_releasing || !dsi_panel_fingerprint_requested(bl))
+		goto out;
+
+	if (bl->seed_alpha) {
+		u32 frame_us;
+
+		if (!panel->cur_mode || !panel->cur_mode->timing.refresh_rate)
+			goto out;
+		frame_us = USEC_PER_SEC / panel->cur_mode->timing.refresh_rate;
+		/* Leave DC at the real DBV for one refresh before HBM. */
+		bl->restore_level = true;
+		rc = dsi_panel_update_backlight(panel, bl->scaled_level);
+		if (!rc)
+			rc = dsi_panel_apply_seed(panel, 0);
+		if (rc)
+			goto restore;
+		usleep_range(frame_us, frame_us + 100);
+	}
+
+	/* If TE is unavailable, fall back to HBM after the transfer. */
+	bl->fingerprint_pending = true;
+	if (sde_encoder_poll_line_counts(encoder))
+		goto out;
+
+	if (dsi_panel_fingerprint_requested(bl)) {
+		rc = dsi_panel_apply_hbm(panel, DSI_HBM_FINGERPRINT);
+		if (rc)
+			goto restore;
+	}
+	goto out;
+
+restore:
+	bl->fingerprint_pending = false;
+	if (dsi_panel_update_hbm_locked(panel))
+		DSI_ERR("failed to restore fingerprint backlight\n");
+out:
+	mutex_unlock(&panel->panel_lock);
+	return rc;
+}
+
+int dsi_panel_fingerprint_frame_done(struct dsi_panel *panel, int status,
+				     bool pressed)
+{
+	struct dsi_backlight_config *bl = &panel->bl_config;
 	int rc = 0;
 
 	mutex_lock(&panel->panel_lock);
 	if (panel->panel_initialized) {
-		panel->bl_config.hbm_request = mode;
+		if (status || !dsi_panel_fingerprint_requested(bl) ||
+		    (!bl->in_aod && !bl->fingerprint_pending &&
+		     !bl->fingerprint_masked) ||
+		    (bl->in_aod && !pressed)) {
+			dsi_panel_clear_fingerprint_locked(panel);
+		} else {
+			bl->fingerprint_pending = false;
+			WRITE_ONCE(bl->fingerprint_masked, true);
+		}
+		rc = dsi_panel_update_hbm_locked(panel);
+		if (!rc && pressed && bl->fingerprint_masked &&
+		    bl->hbm_mode == DSI_HBM_FINGERPRINT &&
+		    dsi_panel_fingerprint_requested(bl))
+			dsi_panel_fingerprint_notify(panel, true);
+	}
+	mutex_unlock(&panel->panel_lock);
+	return rc;
+}
+
+int dsi_panel_set_hbm(struct dsi_panel *panel, enum dsi_hbm_mode mode,
+		      bool masked, bool pressed, struct drm_encoder *encoder)
+{
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	if (panel->panel_initialized) {
+		bl->hbm_request = mode;
+		if (!masked) {
+			if (!bl->in_aod && bl->hbm_mode == DSI_HBM_FINGERPRINT)
+				sde_encoder_poll_line_counts(encoder);
+			dsi_panel_clear_fingerprint_locked(panel);
+		} else {
+			if (!pressed)
+				dsi_panel_fingerprint_notify(panel, false);
+			if (mode == DSI_HBM_FINGERPRINT)
+				bl->fingerprint_releasing = false;
+		}
 		rc = dsi_panel_update_hbm_locked(panel);
 	}
 	mutex_unlock(&panel->panel_lock);
@@ -4322,6 +4514,7 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		panel->power_mode != SDE_MODE_DPMS_LP2)
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_IDLE);
+	dsi_panel_clear_fingerprint_locked(panel);
 	if (panel->bl_config.hbm_mode != DSI_HBM_OFF ||
 	    panel->bl_config.hbm_retry) {
 		rc = dsi_panel_apply_hbm(panel, DSI_HBM_OFF);
@@ -4404,6 +4597,7 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
 	if (!rc && panel->bl_config.hbm_enabled) {
 		/* NOLP resets HBM. Replay the committed state at kickoff. */
+		dsi_panel_clear_fingerprint_locked(panel);
 		panel->bl_config.in_aod = false;
 		panel->bl_config.hbm_mode = DSI_HBM_OFF;
 		panel->bl_config.hbm_retry = false;
@@ -4835,7 +5029,8 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 	panel->bl_config.in_aod = false;
-	panel->bl_config.fingerprint_hbm = false;
+	/* The HAL session can span a power cycle. Drop only scanout state. */
+	dsi_panel_clear_fingerprint_locked(panel);
 	panel->bl_config.hbm_mode = DSI_HBM_OFF;
 	panel->bl_config.hbm_request = DSI_HBM_OFF;
 	panel->bl_config.hbm_retry = false;

@@ -10,6 +10,7 @@
 
 #include "msm_drv.h"
 #include "sde_connector.h"
+#include "sde_encoder_phys.h"
 #include "msm_mmu.h"
 #include "dsi_display.h"
 #include "dsi_panel.h"
@@ -5053,7 +5054,7 @@ static unsigned int dsi_panel_control_get(struct dsi_backlight_config *bl,
 	if (attr == &dev_attr_hbm)
 		return bl->sunlight_hbm;
 	if (attr == &dev_attr_fingerprint_hbm)
-		return bl->fingerprint_hbm;
+		return READ_ONCE(bl->fingerprint_hbm);
 	if (attr == &dev_attr_dc)
 		return bl->dc_dimming;
 	return bl->seed_mode;
@@ -5065,7 +5066,7 @@ static void dsi_panel_control_set(struct dsi_backlight_config *bl,
 	if (attr == &dev_attr_hbm) {
 		bl->sunlight_hbm = value;
 	} else if (attr == &dev_attr_fingerprint_hbm) {
-		bl->fingerprint_hbm = value;
+		WRITE_ONCE(bl->fingerprint_hbm, value);
 	} else {
 		if (attr == &dev_attr_dc)
 			bl->dc_dimming = value;
@@ -5090,6 +5091,43 @@ static ssize_t dsi_panel_control_show(struct device *dev,
 	return scnprintf(buf, PAGE_SIZE, "%u\n", value);
 }
 
+/* A cancelled composition must not leave the panel in global HBM. */
+static void dsi_display_fingerprint_off_work(struct work_struct *work)
+{
+	struct dsi_display *display = container_of(to_delayed_work(work),
+			struct dsi_display, fingerprint_off_work);
+	struct dsi_panel *panel = display->panel;
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	int rc, attempt;
+
+	mutex_lock(&panel->panel_lock);
+	if (!bl->fingerprint_releasing || READ_ONCE(bl->fingerprint_hbm) ||
+	    bl->hbm_request == DSI_HBM_FINGERPRINT ||
+	    delayed_work_pending(&display->fingerprint_off_work))
+		goto out;
+
+	dsi_panel_clear_fingerprint_locked(panel);
+	if (!panel->panel_initialized)
+		goto out;
+
+	/* There may be no next frame to retry a transient clock/DCS error. */
+	for (attempt = 0; attempt < 2; attempt++) {
+		rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+				DSI_ALL_CLKS, DSI_CLK_ON);
+		if (rc)
+			continue;
+		rc = dsi_panel_update_hbm_locked(panel);
+		dsi_display_clk_ctrl(display->dsi_clk_handle,
+				DSI_ALL_CLKS, DSI_CLK_OFF);
+		if (!rc)
+			break;
+	}
+	if (rc)
+		DSI_ERR("fingerprint HBM timeout recovery failed: %d\n", rc);
+out:
+	mutex_unlock(&panel->panel_lock);
+}
+
 static ssize_t dsi_panel_control_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -5105,9 +5143,38 @@ static ssize_t dsi_panel_control_store(struct device *dev,
 	if (value > (attr == &dev_attr_color_mode ? 2 : 1))
 		return -EINVAL;
 
+	/* The panel lock can be held during HBM_ON's 34 ms delay. */
+	if (attr == &dev_attr_fingerprint_hbm && !value)
+		WRITE_ONCE(bl->fingerprint_hbm, false);
+
 	mutex_lock(&panel->panel_lock);
 	old = dsi_panel_control_get(bl, attr);
 	dsi_panel_control_set(bl, attr, value);
+
+	if (attr == &dev_attr_fingerprint_hbm) {
+		if (value) {
+			if (bl->fingerprint_releasing) {
+				cancel_delayed_work(&display->fingerprint_off_work);
+				bl->fingerprint_releasing = false;
+			}
+			if (!bl->fingerprint_masked)
+				goto out;
+			/* A new session can reuse a confirmed, lit mask. */
+			if (bl->hbm_mode == DSI_HBM_FINGERPRINT && !bl->hbm_retry) {
+				rc = dsi_panel_update_hbm_locked(panel);
+				goto out;
+			}
+		} else if (bl->hbm_request != DSI_HBM_FINGERPRINT) {
+			if (bl->fingerprint_releasing)
+				goto out;
+			if (dsi_panel_defer_fingerprint_off_locked(panel)) {
+				mod_delayed_work(system_wq, &display->fingerprint_off_work,
+						KICKOFF_TIMEOUT_JIFFIES);
+				goto out;
+			}
+			dsi_panel_clear_fingerprint_locked(panel);
+		}
+	}
 
 	/* Cache settings until the next backlight or low-power transition. */
 	if (!panel->panel_initialized)
@@ -5122,7 +5189,7 @@ static ssize_t dsi_panel_control_store(struct device *dev,
 	}
 
 	rc = dsi_panel_update_hbm_locked(panel);
-	/* A finger-up must stay deasserted even if DCS needs a retry. */
+	/* Keep a cancelled session deasserted even if DCS needs a retry. */
 	if (rc && (attr != &dev_attr_fingerprint_hbm || value)) {
 		dsi_panel_control_set(bl, attr, old);
 		dsi_panel_update_hbm_locked(panel);
@@ -5373,6 +5440,8 @@ static int dsi_display_bind(struct device *dev,
 	/* register te irq handler */
 	dsi_display_register_te_irq(display);
 
+	INIT_DELAYED_WORK(&display->fingerprint_off_work,
+			  dsi_display_fingerprint_off_work);
 	if (display->panel->bl_config.hbm_enabled &&
 	    sysfs_create_group(&dev->kobj, &dsi_panel_group))
 		DSI_WARN("Failed to register DSI panel controls\n");
@@ -5445,6 +5514,7 @@ static void dsi_display_unbind(struct device *dev,
 	}
 	if (display->panel && display->panel->bl_config.hbm_enabled)
 		sysfs_remove_group(&dev->kobj, &dsi_panel_group);
+	cancel_delayed_work_sync(&display->fingerprint_off_work);
 
 	mutex_lock(&display->display_lock);
 

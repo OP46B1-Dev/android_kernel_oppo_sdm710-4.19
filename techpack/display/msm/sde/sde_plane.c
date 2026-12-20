@@ -100,6 +100,7 @@ enum sde_plane_qos {
  */
 struct sde_plane {
 	struct drm_plane base;
+	u32 zpos_max;
 
 	struct mutex lock;
 
@@ -3574,6 +3575,10 @@ static void _sde_plane_install_properties(struct drm_plane *plane,
 		zpos_def = drm_plane_index(plane) + 1;
 	}
 
+	psde->zpos_max = zpos_max;
+	if (IS_ENABLED(CONFIG_MACH_OPLUS_OP46B1))
+		zpos_max |= FOD_PRESSED_LAYER_ZORDER;
+
 	msm_property_install_range(&psde->property_info, "zpos",
 		0x0, 0, zpos_max, zpos_def, PLANE_PROP_ZPOS);
 
@@ -4008,6 +4013,12 @@ static int sde_plane_atomic_set_property(struct drm_plane *plane,
 		SDE_ERROR_PLANE(psde, "invalid state\n");
 	} else {
 		pstate = to_sde_plane_state(state);
+		if (IS_ENABLED(CONFIG_MACH_OPLUS_OP46B1) &&
+		    msm_property_index(&psde->property_info, property) ==
+					PLANE_PROP_ZPOS &&
+		    (val & ~(u64)FOD_PRESSED_LAYER_ZORDER) > psde->zpos_max)
+			return -EINVAL;
+
 		ret = msm_property_atomic_set(&psde->property_info,
 				&pstate->property_state, property, val);
 		if (!ret) {

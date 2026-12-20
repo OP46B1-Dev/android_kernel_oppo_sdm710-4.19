@@ -38,6 +38,7 @@
 #include "sde_color_processing.h"
 #include "sde_encoder.h"
 #include "sde_connector.h"
+#include "dsi_display.h"
 #include "sde_vbif.h"
 #include "sde_power_handle.h"
 #include "sde_core_perf.h"
@@ -511,7 +512,8 @@ static bool sde_crtc_mode_fixup(struct drm_crtc *crtc,
 }
 
 static void _sde_crtc_setup_blend_cfg(struct sde_crtc_mixer *mixer,
-	struct sde_plane_state *pstate, struct sde_format *format)
+	struct sde_plane_state *pstate, struct sde_format *format,
+	enum sde_stage stage)
 {
 	uint32_t blend_op, fg_alpha, bg_alpha;
 	uint32_t blend_type;
@@ -565,7 +567,7 @@ static void _sde_crtc_setup_blend_cfg(struct sde_crtc_mixer *mixer,
 		break;
 	}
 
-	lm->ops.setup_blend_config(lm, pstate->stage, fg_alpha,
+	lm->ops.setup_blend_config(lm, stage, fg_alpha,
 						bg_alpha, blend_op);
 	SDE_DEBUG(
 		"format: %4.4s, alpha_enable %u fg alpha:0x%x bg alpha:0x%x blend_op:0x%x\n",
@@ -1235,8 +1237,8 @@ static int pstate_cmp(const void *a, const void *b)
 	int rc = 0;
 	int pa_zpos, pb_zpos;
 
-	pa_zpos = sde_plane_get_property(pa->sde_pstate, PLANE_PROP_ZPOS);
-	pb_zpos = sde_plane_get_property(pb->sde_pstate, PLANE_PROP_ZPOS);
+	pa_zpos = pa->stage;
+	pb_zpos = pb->stage;
 
 	if (pa_zpos != pb_zpos)
 		rc = pa_zpos - pb_zpos;
@@ -1410,6 +1412,7 @@ static void _sde_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 	struct sde_hw_mixer *lm;
 	struct sde_hw_stage_cfg *stage_cfg;
 	struct sde_rect plane_crtc_roi;
+	enum sde_stage stage;
 	uint32_t stage_idx, lm_idx;
 	int zpos_cnt[SDE_STAGE_MAX + 1] = { 0 };
 	int i, mode, cnt = 0;
@@ -1440,6 +1443,13 @@ static void _sde_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 		plane_crtc_roi.h = state->crtc_h;
 
 		pstate = to_sde_plane_state(state);
+		/* Check-only commits can reference live, unchanged planes. Shift
+		 * only the hardware stage, never the shared plane state.
+		 */
+		stage = pstate->stage;
+		if (cstate->fingerprint_panel &&
+		    stage >= cstate->fingerprint_dim.stage)
+			stage++;
 		fb = state->fb;
 
 		mode = sde_plane_get_property(pstate,
@@ -1452,7 +1462,7 @@ static void _sde_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 
 		SDE_DEBUG("crtc %d stage:%d - plane %d sspp %d fb %d\n",
 				crtc->base.id,
-				pstate->stage,
+				stage,
 				plane->base.id,
 				sde_plane_pipe(plane) - SSPP_VIG0,
 				state->fb ? state->fb->base.id : -1);
@@ -1463,7 +1473,7 @@ static void _sde_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 			goto end;
 		}
 
-		if (pstate->stage == SDE_STAGE_BASE && format->alpha_enable)
+		if (stage == SDE_STAGE_BASE && format->alpha_enable)
 			bg_alpha_enable = true;
 
 		SDE_EVT32(DRMID(crtc), DRMID(plane),
@@ -1474,27 +1484,27 @@ static void _sde_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 				state->crtc_w, state->crtc_h,
 				pstate->rotation, is_secure);
 
-		stage_idx = zpos_cnt[pstate->stage]++;
-		stage_cfg->stage[pstate->stage][stage_idx] =
+		stage_idx = zpos_cnt[stage]++;
+		stage_cfg->stage[stage][stage_idx] =
 					sde_plane_pipe(plane);
-		stage_cfg->multirect_index[pstate->stage][stage_idx] =
+		stage_cfg->multirect_index[stage][stage_idx] =
 					pstate->multirect_index;
 
 		SDE_EVT32(DRMID(crtc), DRMID(plane), stage_idx,
-			sde_plane_pipe(plane) - SSPP_VIG0, pstate->stage,
+			sde_plane_pipe(plane) - SSPP_VIG0, stage,
 			pstate->multirect_index, pstate->multirect_mode,
 			format->base.pixel_format, fb ? fb->modifier : 0);
 
 		/* blend config update */
 		for (lm_idx = 0; lm_idx < sde_crtc->num_mixers; lm_idx++) {
 			_sde_crtc_setup_blend_cfg(mixer + lm_idx, pstate,
-								format);
+							format, stage);
 
 			if (bg_alpha_enable && !format->alpha_enable)
 				mixer[lm_idx].mixer_op_mode = 0;
 			else
 				mixer[lm_idx].mixer_op_mode |=
-						1 << pstate->stage;
+						1 << stage;
 		}
 
 		if (cnt >= SDE_PSTATES_MAX)
@@ -1502,8 +1512,7 @@ static void _sde_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 
 		pstates[cnt].sde_pstate = pstate;
 		pstates[cnt].drm_pstate = state;
-		pstates[cnt].stage = sde_plane_get_property(
-				pstates[cnt].sde_pstate, PLANE_PROP_ZPOS);
+		pstates[cnt].stage = stage;
 		pstates[cnt].pipe_id = sde_plane_pipe(plane);
 
 		cnt++;
@@ -1513,10 +1522,22 @@ static void _sde_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 	_sde_crtc_set_src_split_order(crtc, pstates, cnt);
 
 	if (lm && lm->ops.setup_dim_layer) {
-		cstate = to_sde_crtc_state(crtc->state);
-		for (i = 0; i < cstate->num_dim_layers; i++)
+		for (i = 0; i < cstate->num_dim_layers; i++) {
+			struct sde_hw_dim_layer dim = cstate->dim_layer[i];
+
+			if (cstate->fingerprint_panel &&
+			    dim.stage >= cstate->fingerprint_dim.stage)
+				dim.stage++;
 			_sde_crtc_setup_dim_layer_cfg(crtc, sde_crtc,
-					mixer, &cstate->dim_layer[i]);
+					mixer, &dim);
+		}
+		if (cstate->fingerprint_panel) {
+			cstate->fingerprint_dim.color_fill.color_3 =
+				dsi_panel_fingerprint_alpha(cstate->fingerprint_panel);
+			_sde_crtc_setup_dim_layer_cfg(crtc, sde_crtc,
+					mixer, &cstate->fingerprint_dim);
+			cstate->fingerprint_masked = true;
+		}
 	}
 
 	_sde_crtc_program_lm_output_roi(crtc);
@@ -1639,6 +1660,7 @@ static void _sde_crtc_blend_setup(struct drm_crtc *crtc,
 	_sde_crtc_swap_mixers_for_right_partial_update(crtc);
 
 	/* initialize stage cfg */
+	sde_crtc_state->fingerprint_masked = false;
 	memset(&sde_crtc->stage_cfg, 0, sizeof(struct sde_hw_stage_cfg));
 
 	if (add_planes)
@@ -3719,6 +3741,13 @@ void sde_crtc_commit_kickoff(struct drm_crtc *crtc,
 		if (encoder->crtc != crtc)
 			continue;
 
+		/* Arm HBM only after recovery finalized the mask. */
+		if (cstate->fingerprint_masked && cstate->fingerprint_panel &&
+		    encoder->encoder_type == DRM_MODE_ENCODER_DSI &&
+		    !READ_ONCE(cstate->fingerprint_panel->bl_config.fingerprint_masked) &&
+		    dsi_panel_prepare_fingerprint(cstate->fingerprint_panel, encoder))
+			cstate->fingerprint_masked = false;
+
 		sde_encoder_kickoff(encoder, false);
 	}
 
@@ -4669,7 +4698,8 @@ static int _sde_crtc_check_get_pstates(struct drm_crtc *crtc,
 		pstates[*cnt].sde_pstate = to_sde_plane_state(pstate);
 		pstates[*cnt].drm_pstate = pstate;
 		pstates[*cnt].stage = sde_plane_get_property(
-				pstates[*cnt].sde_pstate, PLANE_PROP_ZPOS);
+				pstates[*cnt].sde_pstate, PLANE_PROP_ZPOS) &
+				~FOD_PRESSED_LAYER_ZORDER;
 		pstates[*cnt].pipe_id = sde_plane_pipe(plane);
 
 		if (!kms->catalog->has_base_layer)
@@ -4745,6 +4775,80 @@ static int _sde_crtc_check_get_pstates(struct drm_crtc *crtc,
 	return rc;
 }
 
+/*
+ * Authentication may start during the transition to doze. A session
+ * arms capture, but only a frame containing the pressed layer needs
+ * a mask and fingerprint HBM.
+ */
+static void _sde_crtc_check_fingerprint(struct sde_crtc_state *cs,
+		struct plane_state *planes, int count, struct sde_mdss_cfg *cfg)
+{
+	struct drm_display_mode *mode = &cs->base.adjusted_mode;
+	struct drm_connector *conn;
+	struct drm_connector_state *state = NULL;
+	struct drm_connector_list_iter iter;
+	struct dsi_display *display = NULL;
+	struct dsi_backlight_config *bl;
+	int i, limit, stage;
+
+	if (!IS_ENABLED(CONFIG_MACH_OPLUS_OP46B1) || !count ||
+	    !cfg->has_dim_layer || !cfg->mixer_count || !cfg->mixer[0].sblk)
+		return;
+
+	for (i = 0; i < count; i++) {
+		if (!(sde_plane_get_property(planes[i].sde_pstate,
+				PLANE_PROP_ZPOS) & FOD_PRESSED_LAYER_ZORDER))
+			continue;
+		/* A tagged bottom GPU target cannot be dimmed from below. */
+		if (!i && planes[i].drm_pstate->crtc_w == mode->hdisplay &&
+		    planes[i].drm_pstate->crtc_h == mode->vdisplay)
+			continue;
+		break;
+	}
+	if (i == count)
+		return;
+
+	stage = planes[i].sde_pstate->stage;
+	limit = min_t(int, cfg->mixer[0].sblk->maxblendstages,
+		      SDE_STAGE_MAX - 1);
+	if (stage == SDE_STAGE_BASE || planes[count - 1].sde_pstate->stage >= limit)
+		return;
+	for (i = 0; i < cs->num_dim_layers; i++)
+		if (cs->dim_layer[i].stage >= limit)
+			return;
+
+	/* HBM is applied after blend setup. Use the incoming values. */
+	drm_connector_list_iter_begin(cs->base.crtc->dev, &iter);
+	drm_for_each_connector_iter(conn, &iter) {
+		if ((cs->base.connector_mask & drm_connector_mask(conn)) &&
+		    conn->connector_type == DRM_MODE_CONNECTOR_DSI) {
+			display = to_sde_connector(conn)->display;
+			state = drm_atomic_get_new_connector_state(cs->base.state,
+					conn);
+			if (!state)
+				state = conn->state;
+			break;
+		}
+	}
+	drm_connector_list_iter_end(&iter);
+	if (!display || !display->panel || !state)
+		return;
+
+	bl = &display->panel->bl_config;
+	if (!bl->hbm_enabled || (!READ_ONCE(bl->fingerprint_hbm) &&
+	    sde_connector_get_property(state, CONNECTOR_PROP_HBM) !=
+			DSI_HBM_FINGERPRINT))
+		return;
+
+	cs->fingerprint_dim = (struct sde_hw_dim_layer) {
+		.flags = SDE_DRM_DIM_LAYER_INCLUSIVE,
+		.stage = stage,
+		.rect = { .w = mode->hdisplay, .h = mode->vdisplay },
+	};
+	cs->fingerprint_panel = display->panel;
+	cs->fingerprint_pressed = true;
+}
+
 static int _sde_crtc_check_zpos(struct drm_crtc_state *state,
 		struct sde_crtc *sde_crtc,
 		struct plane_state *pstates,
@@ -4810,6 +4914,7 @@ static int _sde_crtc_check_zpos(struct drm_crtc_state *state,
 
 		SDE_DEBUG("%s: zpos %d", sde_crtc->name, z_pos);
 	}
+	_sde_crtc_check_fingerprint(cstate, pstates, cnt, kms->catalog);
 	return rc;
 }
 
@@ -4886,6 +4991,9 @@ static int sde_crtc_atomic_check(struct drm_crtc *crtc,
 	sde_crtc = to_sde_crtc(crtc);
 	cstate = to_sde_crtc_state(state);
 
+	cstate->fingerprint_panel = NULL;
+	cstate->fingerprint_masked = false;
+	cstate->fingerprint_pressed = false;
 	if (!state->enable || !state->active) {
 		SDE_DEBUG("crtc%d -> enable %d, active %d, skip atomic_check\n",
 				crtc->base.id, state->enable, state->active);

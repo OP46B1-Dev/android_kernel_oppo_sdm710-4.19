@@ -1217,6 +1217,7 @@ static void sde_kms_complete_commit(struct msm_kms *kms,
 static void sde_kms_wait_for_commit_done(struct msm_kms *kms,
 		struct drm_crtc *crtc)
 {
+	struct sde_crtc_state *cs;
 	struct drm_encoder *encoder;
 	struct drm_device *dev;
 	int ret;
@@ -1245,6 +1246,7 @@ static void sde_kms_wait_for_commit_done(struct msm_kms *kms,
 	}
 
 	SDE_ATRACE_BEGIN("sde_kms_wait_for_commit_done");
+	cs = to_sde_crtc_state(crtc->state);
 	list_for_each_entry(encoder, &dev->mode_config.encoder_list, head) {
 		cwb_disabling = false;
 		if (encoder->crtc != crtc) {
@@ -1261,6 +1263,25 @@ static void sde_kms_wait_for_commit_done(struct msm_kms *kms,
 		 */
 		SDE_EVT32_VERBOSE(DRMID(crtc));
 		ret = sde_encoder_wait_for_event(encoder, MSM_ENC_COMMIT_DONE);
+		/* Confirm both the first mask and each new pressed layer. */
+		if (cs->fingerprint_masked && cs->fingerprint_panel &&
+		    (!READ_ONCE(cs->fingerprint_panel->bl_config.fingerprint_masked) ||
+		     (cs->fingerprint_pressed &&
+		      !READ_ONCE(cs->fingerprint_panel->bl_config.fingerprint_ready))) &&
+		    encoder->encoder_type == DRM_MODE_ENCODER_DSI &&
+		    encoder->crtc == crtc) {
+			int status = ret;
+			int rc;
+
+			if (!status)
+				status = sde_encoder_wait_for_event(encoder,
+						MSM_ENC_TX_COMPLETE);
+			rc = dsi_panel_fingerprint_frame_done(cs->fingerprint_panel,
+					status, cs->fingerprint_pressed);
+			if (status || rc)
+				SDE_ERROR("fingerprint transfer %d, panel %d\n",
+						status, rc);
+		}
 		if (ret && ret != -EWOULDBLOCK) {
 			SDE_ERROR("wait for commit done returned %d\n", ret);
 			sde_crtc_request_frame_reset(crtc);

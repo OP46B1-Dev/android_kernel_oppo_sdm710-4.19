@@ -12,6 +12,9 @@
 /* Total number of supported color planes */
 #define SDE_MAX_PLANES  4
 
+/* Lineage QTI composer marks the illumination surface in the plane zpos. */
+#define FOD_PRESSED_LAYER_ZORDER 0x20000000u
+
 /* Total number of parameterized detail enhancer mapping curves */
 #define SDE_MAX_DE_CURVES 3
 

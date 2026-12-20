@@ -804,10 +804,17 @@ int sde_connector_pre_kickoff(struct drm_connector *connector)
 
 	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI &&
 	    display->panel->bl_config.hbm_enabled) {
+		struct drm_crtc *crtc = connector->state->crtc;
+		struct sde_crtc_state *cs = crtc && crtc->state ?
+				to_sde_crtc_state(crtc->state) : NULL;
+
 		/* Apply after LP and backlight scale, including after a reset. */
 		rc = dsi_panel_set_hbm(display->panel,
 				sde_connector_get_property(connector->state,
-							CONNECTOR_PROP_HBM));
+							CONNECTOR_PROP_HBM),
+				cs && cs->fingerprint_masked &&
+				cs->fingerprint_panel == display->panel,
+				cs && cs->fingerprint_pressed, c_conn->encoder);
 		if (rc)
 			goto end;
 	}

@@ -33,6 +33,8 @@
 #define DRM_PANEL_EVENT_BLANK		0x01
 /* A hardware display blank early change occurred */
 #define DRM_PANEL_EARLY_EVENT_BLANK	0x02
+/* Optical fingerprint illumination became ready (1) or disappeared (0). */
+#define DRM_PANEL_EVENT_FINGERPRINT	0x03
 
 enum {
 	/* panel: power on */
