@@ -4508,6 +4508,35 @@ static void _sde_encoder_setup_dither(struct sde_encoder_phys *phys)
 	if (ret)
 		return;
 
+	/*
+	 * 18097 uses temporal dithering for the pressed layer even at
+	 * zero alpha (sunlight HBM). Preserve the connector's matrix
+	 * and leave its blob intact for the next unmasked frame.
+	 */
+	if (IS_ENABLED(CONFIG_MACH_OPLUS_OP46B1) &&
+	    topology == SDE_RM_TOPOLOGY_SINGLEPIPE &&
+	    phys->connector->connector_type == DRM_MODE_CONNECTOR_DSI &&
+	    drm_enc->crtc && drm_enc->crtc->state && dither_cfg &&
+	    len == sizeof(struct drm_msm_dither)) {
+		const struct sde_crtc_state *cs =
+				to_sde_crtc_state(drm_enc->crtc->state);
+		const struct drm_msm_dither *cfg = dither_cfg;
+
+		if (cs->fingerprint_masked && cs->fingerprint_panel &&
+		    cfg->c0_bitdepth <= 8 && cfg->c1_bitdepth <= 8 &&
+		    cfg->c2_bitdepth <= 8 && cfg->c3_bitdepth <= 8) {
+			struct drm_msm_dither dim = *cfg;
+
+			dim.c0_bitdepth = 6;
+			dim.c1_bitdepth = 8;
+			dim.c2_bitdepth = 8;
+			dim.c3_bitdepth = 8;
+			dim.temporal_en = 1;
+			phys->hw_pp->ops.setup_dither(phys->hw_pp, &dim, len);
+			return;
+		}
+	}
+
 	if (TOPOLOGY_DUALPIPE_MERGE_MODE(topology)) {
 		for (i = 0; i < MAX_CHANNELS_PER_ENC; i++) {
 			hw_pp = sde_enc->hw_pp[i];
