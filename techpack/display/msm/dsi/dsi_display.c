@@ -5043,6 +5043,38 @@ static ssize_t panel_blank_show(struct device *dev,
 
 static DEVICE_ATTR_RO(panel_blank);
 
+/*
+ * Estimate background brightness from the target DBV, before DC dimming
+ * or the session mask. Freeze ALS compensation only for the bright spot
+ * and mask transitions, not for the entire time spent on the lock screen.
+ */
+static ssize_t als_backlight_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+	struct dsi_panel *panel = display->panel;
+	struct dsi_backlight_config *bl = &panel->bl_config;
+	int level;
+
+	mutex_lock(&panel->panel_lock);
+	if (!panel->panel_initialized || bl->in_aod)
+		level = 0;
+	else if (bl->fingerprint_ready || bl->fingerprint_pending ||
+		 bl->fingerprint_releasing)
+		level = -1;
+	else if (bl->hbm_mode == DSI_HBM_SUNLIGHT ||
+		 (bl->fingerprint_masked && (bl->sunlight_hbm ||
+		  bl->hbm_request == DSI_HBM_SUNLIGHT)))
+		level = bl->bl_max_level;
+	else
+		level = bl->scaled_level;
+	mutex_unlock(&panel->panel_lock);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", level);
+}
+
+static DEVICE_ATTR_RO(als_backlight);
+
 static struct device_attribute dev_attr_hbm;
 static struct device_attribute dev_attr_fingerprint_hbm;
 static struct device_attribute dev_attr_dc;
@@ -5211,6 +5243,7 @@ static DEVICE_ATTR(color_mode, 0644, dsi_panel_control_show,
 		   dsi_panel_control_store);
 
 static struct attribute *dsi_panel_attrs[] = {
+	&dev_attr_als_backlight.attr,
 	&dev_attr_hbm.attr,
 	&dev_attr_fingerprint_hbm.attr,
 	&dev_attr_dc.attr,
