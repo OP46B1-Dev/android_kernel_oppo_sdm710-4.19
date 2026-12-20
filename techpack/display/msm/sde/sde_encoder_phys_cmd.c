@@ -185,6 +185,7 @@ static void sde_encoder_phys_cmd_pp_tx_done_irq(void *arg, int irq_idx)
 	/* notify all synchronous clients first, then asynchronous clients */
 	if (phys_enc->parent_ops.handle_frame_done &&
 	    atomic_add_unless(&phys_enc->pending_kickoff_cnt, -1, 0)) {
+		WRITE_ONCE(to_sde_encoder_phys_cmd(phys_enc)->pp_done, true);
 		event = SDE_ENCODER_FRAME_EVENT_DONE |
 			SDE_ENCODER_FRAME_EVENT_SIGNAL_RELEASE_FENCE;
 		spin_lock(phys_enc->enc_spinlock);
@@ -504,6 +505,7 @@ static int _sde_encoder_phys_cmd_handle_ppdone_timeout(
 	if (!atomic_add_unless(&phys_enc->pending_kickoff_cnt, -1, 0))
 		return 0;
 
+	WRITE_ONCE(cmd_enc->pp_done, false);
 	cmd_enc->pp_timeout_report_cnt++;
 	pending_kickoff_cnt = atomic_read(&phys_enc->pending_kickoff_cnt) + 1;
 
@@ -766,8 +768,10 @@ static int _sde_encoder_phys_cmd_wait_for_idle(
 
 		_sde_encoder_phys_cmd_handle_ppdone_timeout(phys_enc,
 				recovery_events);
-	} else if (!ret) {
-		if (cmd_enc->pp_timeout_report_cnt && recovery_events) {
+	} else if (!ret && cmd_enc->pp_timeout_report_cnt &&
+			READ_ONCE(cmd_enc->pp_done)) {
+		/* A timeout also retires the kickoff. Idle alone is not recovery. */
+		if (recovery_events) {
 			struct drm_connector *conn = phys_enc->connector;
 
 			sde_connector_event_notify(conn,
