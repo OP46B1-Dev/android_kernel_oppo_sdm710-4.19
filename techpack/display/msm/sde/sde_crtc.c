@@ -3741,11 +3741,12 @@ void sde_crtc_commit_kickoff(struct drm_crtc *crtc,
 		if (encoder->crtc != crtc)
 			continue;
 
-		/* Arm HBM only after recovery finalized the mask. */
+		/* Only arm HBM after recovery has finalized the blend stages. */
 		if (cstate->fingerprint_masked && cstate->fingerprint_panel &&
 		    encoder->encoder_type == DRM_MODE_ENCODER_DSI &&
 		    !READ_ONCE(cstate->fingerprint_panel->bl_config.fingerprint_masked) &&
-		    dsi_panel_prepare_fingerprint(cstate->fingerprint_panel, encoder))
+		    dsi_panel_prepare_fingerprint(cstate->fingerprint_panel,
+					encoder, cstate->fingerprint_pressed))
 			cstate->fingerprint_masked = false;
 
 		sde_encoder_kickoff(encoder, false);
@@ -4776,9 +4777,8 @@ static int _sde_crtc_check_get_pstates(struct drm_crtc *crtc,
 }
 
 /*
- * Authentication may start during the transition to doze. A session
- * arms capture, but only a frame containing the pressed layer needs
- * a mask and fingerprint HBM.
+ * Keep the background behind the same mask throughout a lit session.
+ * Only the pressed SurfaceView and layers above it bypass the mask.
  */
 static void _sde_crtc_check_fingerprint(struct sde_crtc_state *cs,
 		struct plane_state *planes, int count, struct sde_mdss_cfg *cfg)
@@ -4789,35 +4789,14 @@ static void _sde_crtc_check_fingerprint(struct sde_crtc_state *cs,
 	struct drm_connector_list_iter iter;
 	struct dsi_display *display = NULL;
 	struct dsi_backlight_config *bl;
-	int i, limit, stage;
+	int i, highest, limit, stage;
+	bool pressed = false;
 
 	if (!IS_ENABLED(CONFIG_MACH_OPLUS_OP46B1) || !count ||
 	    !cfg->has_dim_layer || !cfg->mixer_count || !cfg->mixer[0].sblk)
 		return;
 
-	for (i = 0; i < count; i++) {
-		if (!(sde_plane_get_property(planes[i].sde_pstate,
-				PLANE_PROP_ZPOS) & FOD_PRESSED_LAYER_ZORDER))
-			continue;
-		/* A tagged bottom GPU target cannot be dimmed from below. */
-		if (!i && planes[i].drm_pstate->crtc_w == mode->hdisplay &&
-		    planes[i].drm_pstate->crtc_h == mode->vdisplay)
-			continue;
-		break;
-	}
-	if (i == count)
-		return;
-
-	stage = planes[i].sde_pstate->stage;
-	limit = min_t(int, cfg->mixer[0].sblk->maxblendstages,
-		      SDE_STAGE_MAX - 1);
-	if (stage == SDE_STAGE_BASE || planes[count - 1].sde_pstate->stage >= limit)
-		return;
-	for (i = 0; i < cs->num_dim_layers; i++)
-		if (cs->dim_layer[i].stage >= limit)
-			return;
-
-	/* HBM is applied after blend setup. Use the incoming values. */
+	/* LP and HBM are applied after blend setup. Use the incoming values. */
 	drm_connector_list_iter_begin(cs->base.crtc->dev, &iter);
 	drm_for_each_connector_iter(conn, &iter) {
 		if ((cs->base.connector_mask & drm_connector_mask(conn)) &&
@@ -4840,13 +4819,47 @@ static void _sde_crtc_check_fingerprint(struct sde_crtc_state *cs,
 			DSI_HBM_FINGERPRINT))
 		return;
 
+	highest = planes[count - 1].sde_pstate->stage;
+	for (i = 0; i < cs->num_dim_layers; i++)
+		highest = max_t(int, highest, cs->dim_layer[i].stage);
+	limit = min_t(int, cfg->mixer[0].sblk->maxblendstages,
+		      SDE_STAGE_MAX - 1);
+	if (highest >= limit)
+		return;
+
+	stage = highest + 1;
+	for (i = 0; i < count; i++) {
+		if (!(sde_plane_get_property(planes[i].sde_pstate,
+				PLANE_PROP_ZPOS) & FOD_PRESSED_LAYER_ZORDER))
+			continue;
+		/* A tagged bottom GPU target cannot be dimmed from below. */
+		if (!i && planes[i].drm_pstate->crtc_w == mode->hdisplay &&
+		    planes[i].drm_pstate->crtc_h == mode->vdisplay)
+			continue;
+		stage = planes[i].sde_pstate->stage;
+		pressed = true;
+		break;
+	}
+
+	if (stage == SDE_STAGE_BASE)
+		return;
+
+	/* Keyguard can start authentication while the sleep animation
+	 * still has ON frames. Only pre-light an interactive session.
+	 */
+	if (!pressed && (!READ_ONCE(bl->fingerprint_idle_hbm) ||
+	    !READ_ONCE(bl->scaled_level) ||
+	    sde_connector_get_property(state, CONNECTOR_PROP_LP) !=
+			SDE_MODE_DPMS_ON))
+		return;
+
 	cs->fingerprint_dim = (struct sde_hw_dim_layer) {
 		.flags = SDE_DRM_DIM_LAYER_INCLUSIVE,
 		.stage = stage,
 		.rect = { .w = mode->hdisplay, .h = mode->vdisplay },
 	};
 	cs->fingerprint_panel = display->panel;
-	cs->fingerprint_pressed = true;
+	cs->fingerprint_pressed = pressed;
 }
 
 static int _sde_crtc_check_zpos(struct drm_crtc_state *state,

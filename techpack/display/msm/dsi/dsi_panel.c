@@ -1028,7 +1028,7 @@ int dsi_panel_update_hbm_locked(struct dsi_panel *panel)
  * Otherwise the next TE can scan out dimmed pixels at normal brightness.
  */
 int dsi_panel_prepare_fingerprint(struct dsi_panel *panel,
-				  struct drm_encoder *encoder)
+				  struct drm_encoder *encoder, bool pressed)
 {
 	struct dsi_backlight_config *bl = &panel->bl_config;
 	int rc = 0;
@@ -1060,7 +1060,8 @@ int dsi_panel_prepare_fingerprint(struct dsi_panel *panel,
 	if (sde_encoder_poll_line_counts(encoder))
 		goto out;
 
-	if (dsi_panel_fingerprint_requested(bl)) {
+	if ((pressed || READ_ONCE(bl->fingerprint_idle_hbm)) &&
+	    dsi_panel_fingerprint_requested(bl)) {
 		rc = dsi_panel_apply_hbm(panel, DSI_HBM_FINGERPRINT);
 		if (rc)
 			goto restore;
@@ -1087,7 +1088,8 @@ int dsi_panel_fingerprint_frame_done(struct dsi_panel *panel, int status,
 		if (status || !dsi_panel_fingerprint_requested(bl) ||
 		    (!bl->in_aod && !bl->fingerprint_pending &&
 		     !bl->fingerprint_masked) ||
-		    (bl->in_aod && !pressed)) {
+		    (!pressed && (bl->in_aod ||
+		     !READ_ONCE(bl->fingerprint_idle_hbm)))) {
 			dsi_panel_clear_fingerprint_locked(panel);
 		} else {
 			bl->fingerprint_pending = false;

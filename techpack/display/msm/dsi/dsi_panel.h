@@ -134,6 +134,7 @@ struct dsi_backlight_config {
 	u8 seed_alpha;
 	bool sunlight_hbm;
 	bool fingerprint_hbm;
+	bool fingerprint_idle_hbm;
 	bool fingerprint_pending;
 	bool fingerprint_masked;
 	bool fingerprint_releasing;
@@ -339,7 +340,7 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, enum dsi_hbm_mode mode,
 		      bool masked, bool pressed, struct drm_encoder *encoder);
 u8 dsi_panel_fingerprint_alpha(struct dsi_panel *panel);
 int dsi_panel_prepare_fingerprint(struct dsi_panel *panel,
-				  struct drm_encoder *encoder);
+				  struct drm_encoder *encoder, bool pressed);
 int dsi_panel_fingerprint_frame_done(struct dsi_panel *panel, int status,
 				     bool pressed);
 bool dsi_panel_defer_fingerprint_off_locked(struct dsi_panel *panel);

@@ -5077,6 +5077,7 @@ static DEVICE_ATTR_RO(als_backlight);
 
 static struct device_attribute dev_attr_hbm;
 static struct device_attribute dev_attr_fingerprint_hbm;
+static struct device_attribute dev_attr_fingerprint_idle_hbm;
 static struct device_attribute dev_attr_dc;
 static struct device_attribute dev_attr_color_mode;
 
@@ -5087,6 +5088,8 @@ static unsigned int dsi_panel_control_get(struct dsi_backlight_config *bl,
 		return bl->sunlight_hbm;
 	if (attr == &dev_attr_fingerprint_hbm)
 		return READ_ONCE(bl->fingerprint_hbm);
+	if (attr == &dev_attr_fingerprint_idle_hbm)
+		return READ_ONCE(bl->fingerprint_idle_hbm);
 	if (attr == &dev_attr_dc)
 		return bl->dc_dimming;
 	return bl->seed_mode;
@@ -5175,6 +5178,12 @@ static ssize_t dsi_panel_control_store(struct device *dev,
 	if (value > (attr == &dev_attr_color_mode ? 2 : 1))
 		return -EINVAL;
 
+	/* Permission to dim an unpressed frame, never a panel command. */
+	if (attr == &dev_attr_fingerprint_idle_hbm) {
+		WRITE_ONCE(bl->fingerprint_idle_hbm, value);
+		return count;
+	}
+
 	/* The panel lock can be held during HBM_ON's 34 ms delay. */
 	if (attr == &dev_attr_fingerprint_hbm && !value)
 		WRITE_ONCE(bl->fingerprint_hbm, false);
@@ -5238,6 +5247,8 @@ out:
 static DEVICE_ATTR(hbm, 0644, dsi_panel_control_show, dsi_panel_control_store);
 static DEVICE_ATTR(fingerprint_hbm, 0644, dsi_panel_control_show,
 		   dsi_panel_control_store);
+static DEVICE_ATTR(fingerprint_idle_hbm, 0644, dsi_panel_control_show,
+		   dsi_panel_control_store);
 static DEVICE_ATTR(dc, 0644, dsi_panel_control_show, dsi_panel_control_store);
 static DEVICE_ATTR(color_mode, 0644, dsi_panel_control_show,
 		   dsi_panel_control_store);
@@ -5246,6 +5257,7 @@ static struct attribute *dsi_panel_attrs[] = {
 	&dev_attr_als_backlight.attr,
 	&dev_attr_hbm.attr,
 	&dev_attr_fingerprint_hbm.attr,
+	&dev_attr_fingerprint_idle_hbm.attr,
 	&dev_attr_dc.attr,
 	&dev_attr_color_mode.attr,
 	NULL,
