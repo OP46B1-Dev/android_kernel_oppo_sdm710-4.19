@@ -18,8 +18,23 @@ First Level Node - SMB2 Charger
 Charger specific properties:
 - compatible
   Usage:      required
-  Value type: <string>
-  Definition: "qcom,qpnp-smb2".
+  Value type: <string list>
+  Definition: "qcom,qpnp-smb2" or, for the OPPO Reno 18097 single-cell
+              board, "oplus,pm660-charger-18097", "qcom,qpnp-smb2".
+              The latter identifies the PM660 path paired with the VOOC
+              controller. It uses a 5 V input, software AICL up to 2 A
+              on a dedicated charging port and 200 mA termination.
+
+- monitored-battery
+  Usage:      required for oplus,pm660-charger-18097
+  Value type: phandle
+  Definition: Reference to the simple-battery node providing the charge
+              termination current in microamps.
+
+- pinctrl-names, pinctrl-0, pinctrl-1
+  Usage:      required for oplus,pm660-charger-18097
+  Definition: "default" holds the battery pack ship line low. "ship-active"
+              drives the line high only on a ship-mode request at shutdown.
 
 - qcom,pmic-revid
   Usage:      required
@@ -126,6 +141,13 @@ Charger specific properties:
 		If this property is specified, hvdcp 2.0 detection will still
 		happen but the adapter won't be asked to switch to a higher
 		voltage point.
+
+- qcom,disable-hvdcp-detection
+  Usage:      optional
+  Value type: <empty>
+  Definition: Disable QC detection and negotiation on boards that share
+              D+/D- with an external charging controller. This implies
+              qcom,hvdcp-disable. BC1.2 and USB PD remain enabled.
 
 - qcom,chg-inhibit-threshold-mv
   Usage:      optional

@@ -253,6 +253,7 @@ struct smb_charger {
 	struct mutex		ps_change_lock;
 	struct mutex		otg_oc_lock;
 	struct mutex		vconn_oc_lock;
+	struct mutex		oplus_icl_lock;
 
 	/* power supplies */
 	struct power_supply		*batt_psy;
@@ -353,6 +354,14 @@ struct smb_charger {
 	bool			in_chg_lock;
 	bool			fcc_stepper_enable;
 	bool			ufp_only_mode;
+	bool			hvdcp_detect_disabled;
+	bool			oplus_18097;
+	bool			oplus_vooc_online;
+	bool			oplus_role_locked;	/* under otg_oc_lock */
+	int			oplus_icl_ua;
+	unsigned long		oplus_icl_retry_at;
+	int			oplus_ui_soc;
+	int			oplus_status;
 
 	/* workaround flag */
 	u32			wa_flags;

@@ -6,6 +6,7 @@
 #include <linux/regmap.h>
 #include <linux/delay.h>
 #include <linux/iio/consumer.h>
+#include <linux/jiffies.h>
 #include <linux/power_supply.h>
 #include <linux/regulator/driver.h>
 #include <linux/qpnp/qpnp-revid.h>
@@ -16,6 +17,7 @@
 #include "battery.h"
 #include "step-chg-jeita.h"
 #include "storm-watch.h"
+#include "../../oplus/oplus_vooc.h"
 
 #define smblib_err(chg, fmt, ...)		\
 	pr_err("%s: %s: " fmt, chg->name,	\
@@ -284,7 +286,8 @@ static const struct apsd_result *smblib_get_apsd_result(struct smb_charger *chg)
 			result = &smblib_apsd_results[i];
 	}
 
-	if (apsd_stat & QC_CHARGER_BIT) {
+	/* Without QC detection only the APSD result identifies the source. */
+	if (!chg->hvdcp_detect_disabled && (apsd_stat & QC_CHARGER_BIT)) {
 		/* since its a qc_charger, either return HVDCP3 or HVDCP2 */
 		if (result != &smblib_apsd_results[HVDCP3])
 			result = &smblib_apsd_results[HVDCP2];
@@ -429,7 +432,9 @@ static int smblib_set_adapter_allowance(struct smb_charger *chg,
 	int rc = 0;
 
 	/* PM660 only support max. 9V */
-	if (chg->chg_param.smb_version == PM660_SUBTYPE) {
+	if (chg->oplus_18097) {
+		allowed_voltage = USBIN_ADAPTER_ALLOW_5V;
+	} else if (chg->chg_param.smb_version == PM660_SUBTYPE) {
 		switch (allowed_voltage) {
 		case USBIN_ADAPTER_ALLOW_12V:
 		case USBIN_ADAPTER_ALLOW_9V_TO_12V:
@@ -614,6 +619,13 @@ static const struct apsd_result *smblib_update_usb_type(struct smb_charger *chg)
 			chg->real_charger_type == POWER_SUPPLY_TYPE_USB))
 			chg->real_charger_type = apsd_result->pst;
 	}
+
+	/* A data port or PD takeover ends DCP AICL without a USBIN detach. */
+	if (IS_ENABLED(CONFIG_OPLUS_CHARGER) && chg->oplus_18097 &&
+	    chg->real_charger_type != POWER_SUPPLY_TYPE_USB_DCP &&
+	    is_client_vote_enabled(chg->usb_icl_votable, BOOST_BACK_VOTER) &&
+	    !is_client_vote_enabled(chg->awake_votable, BOOST_BACK_VOTER))
+		vote(chg->usb_icl_votable, BOOST_BACK_VOTER, false, 0);
 
 	smblib_dbg(chg, PR_MISC, "APSD=%s PD=%d\n",
 					apsd_result->name, chg->pd_active);
@@ -939,6 +951,266 @@ static int get_sdp_current(struct smb_charger *chg, int *icl_ua)
 	return rc;
 }
 
+/*
+ * OP46B1 uses the USB input voltage after each settled current step.
+ * The 1350 and 1750 mA steps are probes, never steady-state limits.
+ */
+static const struct {
+	int ua;
+	int fallback_ua;
+	int settle_ms;
+} oplus_icl_steps[] = {
+	{  500000,  500000,  90 },
+	{  900000,  500000,  90 },
+	{ 1200000,  900000,  90 },
+	{ 1350000,  900000, 130 },
+	{ 1500000,  900000, 120 },
+	{ 1750000, 1200000, 120 },
+	{ 2000000, 1500000,  90 },
+};
+
+static bool oplus_boost_back(struct smb_charger *chg)
+{
+	return get_client_vote(chg->usb_icl_votable, BOOST_BACK_VOTER) == 0 &&
+	       get_effective_result(chg->usb_icl_votable) <= USBIN_25MA;
+}
+
+static bool oplus_icl_blocked(struct smb_charger *chg)
+{
+	return chg->pd_active || chg->pd_hard_reset || chg->pr_swap_in_progress ||
+	       chg->otg_present || READ_ONCE(chg->oplus_vooc_online) ||
+	       get_effective_result(chg->chg_disable_votable);
+}
+
+static void oplus_icl_rearm(struct smb_charger *chg)
+{
+	int rc;
+
+	/* A sweep in progress will restore hardware AICL itself. */
+	if (!chg->oplus_18097 || !mutex_trylock(&chg->oplus_icl_lock))
+		return;
+
+	if (!READ_ONCE(chg->oplus_vooc_online)) {
+		rc = smblib_masked_write(chg, USBIN_AICL_OPTIONS_CFG_REG,
+					 USBIN_AICL_EN_BIT, USBIN_AICL_EN_BIT);
+		if (rc < 0)
+			smblib_err(chg, "Couldn't enable USBIN AICL rc=%d\n", rc);
+	}
+	mutex_unlock(&chg->oplus_icl_lock);
+}
+
+static int oplus_icl_step(struct smb_charger *chg, int ua, int delay_ms)
+{
+	int rc;
+
+	if (!READ_ONCE(chg->oplus_icl_ua) || oplus_icl_blocked(chg))
+		return -ECANCELED;
+
+	rc = vote(chg->usb_icl_votable, DCP_VOTER, true, ua);
+	if (rc < 0)
+		return rc;
+
+	msleep(delay_ms);
+
+	/* APSD, detach or PD can withdraw the vote while the input settles. */
+	if (!READ_ONCE(chg->oplus_icl_ua) || oplus_icl_blocked(chg) ||
+	    get_client_vote(chg->usb_icl_votable, DCP_VOTER) != ua)
+		return -ECANCELED;
+
+	return 0;
+}
+
+static int oplus_icl_ramp_down(struct smb_charger *chg, int previous)
+{
+	int i, rc, steps = 0;
+
+	for (i = ARRAY_SIZE(oplus_icl_steps) - 1; i >= 0; i--) {
+		int ua = oplus_icl_steps[i].ua;
+
+		if (ua >= previous)
+			continue;
+		if (ua < 1200000 || (!steps && ua == 1200000) || steps == 3)
+			break;
+
+		rc = oplus_icl_step(chg, ua, 90);
+		if (rc)
+			return rc;
+		steps++;
+	}
+
+	return 0;
+}
+
+static int oplus_icl_probe(struct smb_charger *chg, int limit, int point_uv)
+{
+	union power_supply_propval val;
+	int i, rc, ua, target = USBIN_500MA;
+	bool suspend = false;
+	u8 path;
+
+	for (i = 0; i < ARRAY_SIZE(oplus_icl_steps); i++) {
+		ua = oplus_icl_steps[i].ua;
+		rc = oplus_icl_step(chg, ua, oplus_icl_steps[i].settle_ms);
+		if (rc)
+			return rc;
+
+		target = oplus_icl_steps[i].fallback_ua;
+		if (oplus_boost_back(chg))
+			break;
+		if (get_effective_result(chg->usb_icl_votable) < ua) {
+			/* Retry when the lower vote is released. */
+			if (ua > limit)
+				vote(chg->usb_icl_votable, DCP_VOTER, true, limit);
+			return -EAGAIN;
+		}
+
+		if (ua > USBIN_500MA) {
+			rc = smblib_read(chg, POWER_PATH_STATUS_REG, &path);
+			if (rc < 0)
+				return rc;
+			if (path & USBIN_SUSPEND_STS_BIT) {
+				rc = smblib_get_prop_usb_present(chg, &val);
+				if (rc < 0 || !val.intval)
+					return rc ?: -ECANCELED;
+				suspend = true;
+				break;
+			}
+		}
+
+		rc = smblib_get_prop_usb_voltage_now(chg, &val);
+		if (rc < 0)
+			return rc;
+		if (oplus_boost_back(chg) || val.intval < point_uv)
+			break;
+
+		/* Qualify 1200 mA by testing through 1500 mA first. */
+		target = ua;
+		if (ua == 1500000 && limit < 2000000) {
+			if (limit < 1500000)
+				target = 1200000;
+			break;
+		}
+		if ((ua == USBIN_500MA && limit < 900000) ||
+		    (ua == 900000 && limit < 1200000))
+			break;
+	}
+
+	if (!READ_ONCE(chg->oplus_icl_ua) || oplus_icl_blocked(chg) ||
+	    !is_client_vote_enabled(chg->usb_icl_votable, DCP_VOTER))
+		return -ECANCELED;
+
+	rc = vote(chg->usb_icl_votable, DCP_VOTER, true, target);
+	if (!rc && target < limit)
+		chg->oplus_icl_retry_at = jiffies + 15 * 60 * HZ;
+	if ((chg->wa_flags & BOOST_BACK_WA) && oplus_boost_back(chg))
+		vote(chg->usb_icl_votable, BOOST_BACK_VOTER, false, 0);
+	if (suspend) {
+		/* Pulse suspend without overriding another client's stop vote. */
+		vote(chg->usb_icl_votable, "OPLUS_SUSPEND", true, 0);
+		msleep(50);
+		vote(chg->usb_icl_votable, "OPLUS_SUSPEND", false, 0);
+	}
+
+	return rc;
+}
+
+static void oplus_icl_run(struct smb_charger *chg, int vbat_uv, int screen_ua)
+{
+	union power_supply_propval val;
+	int limit, previous, requested, rc, irq;
+
+	if (oplus_icl_blocked(chg))
+		return;
+
+	switch (chg->real_charger_type) {
+	case POWER_SUPPLY_TYPE_USB_DCP:
+		limit = chg->dcp_icl_ua;
+		break;
+	case POWER_SUPPLY_TYPE_USB_CDP:
+		limit = 1500000;
+		break;
+	default:
+		/* The USB stack controls SDP current during enumeration. */
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
+		return;
+	}
+	if (screen_ua)
+		limit = min(limit, screen_ua);
+	if (chg->typec_mode == POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER)
+		limit = USBIN_500MA;
+
+	requested = get_client_vote(chg->usb_icl_votable, DCP_VOTER);
+	if (requested < 0 || smblib_get_prop_usb_present(chg, &val) < 0 ||
+	    !val.intval) {
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
+		return;
+	}
+	/* The policy calls us only after VOOC has returned the input. */
+	if (oplus_boost_back(chg))
+		vote(chg->usb_icl_votable, BOOST_BACK_VOTER, false, 0);
+
+	/* Recheck a folded-back vote at the 18097 policy's 15-minute interval. */
+	previous = READ_ONCE(chg->oplus_icl_ua);
+	if (previous == limit &&
+	    (requested == limit ||
+	     (requested < limit && time_before(jiffies, chg->oplus_icl_retry_at))))
+		return;
+	if (get_effective_result(chg->usb_icl_votable) < requested) {
+		/* Honor a new LCD cap while a separate client owns the input. */
+		if (limit < requested) {
+			WRITE_ONCE(chg->oplus_icl_ua, 0);
+			vote(chg->usb_icl_votable, DCP_VOTER, true, limit);
+		}
+		return;
+	}
+
+	rc = smblib_masked_write(chg, USBIN_AICL_OPTIONS_CFG_REG,
+				 USBIN_AICL_EN_BIT, 0);
+	if (rc < 0)
+		return;
+
+	WRITE_ONCE(chg->oplus_icl_ua, limit);
+	if (requested > limit)
+		rc = oplus_icl_ramp_down(chg, requested);
+
+	/* Only the USBIN collapse debug IRQ is masked during the probe. */
+	irq = chg->irq_info[USBIN_COLLAPSE_IRQ].irq;
+	if (irq)
+		disable_irq(irq);
+	if (!rc)
+		rc = oplus_icl_probe(chg, limit,
+				     vbat_uv > 4100000 ? 4550000 : 4500000);
+	if (rc) {
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
+		if (rc != -EAGAIN && !chg->pd_active &&
+		    is_client_vote_enabled(chg->usb_icl_votable, DCP_VOTER))
+			vote(chg->usb_icl_votable, DCP_VOTER, true, USBIN_500MA);
+	}
+
+	/* PM660 needs 50 ms to clear the previous AICL result. */
+	msleep(50);
+	rc = smblib_masked_write(chg, USBIN_AICL_OPTIONS_CFG_REG,
+				 USBIN_AICL_EN_BIT, USBIN_AICL_EN_BIT);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't restore USBIN AICL rc=%d\n", rc);
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
+	}
+	if (irq)
+		enable_irq(irq);
+}
+
+void oplus_smb2_aicl(struct power_supply *batt, int vbat_uv, int screen_ua)
+{
+	struct smb_charger *chg = power_supply_get_drvdata(batt);
+
+	if (!chg->oplus_18097)
+		return;
+
+	mutex_lock(&chg->oplus_icl_lock);
+	oplus_icl_run(chg, vbat_uv, screen_ua);
+	mutex_unlock(&chg->oplus_icl_lock);
+}
+
 int smblib_set_icl_current(struct smb_charger *chg, int icl_ua)
 {
 	int rc = 0;
@@ -960,7 +1232,8 @@ int smblib_set_icl_current(struct smb_charger *chg, int icl_ua)
 			goto enable_icl_changed_interrupt;
 		}
 	} else {
-		set_sdp_current(chg, 100000);
+		/* The 18097 high-current path preloads the 500 mA USB option. */
+		set_sdp_current(chg, chg->oplus_18097 ? USBIN_500MA : USBIN_100MA);
 		rc = smblib_set_charge_param(chg, &chg->param.usb_icl, icl_ua);
 		if (rc < 0) {
 			smblib_err(chg, "Couldn't set HC ICL rc=%d\n", rc);
@@ -1165,6 +1438,8 @@ static int __smblib_set_prop_typec_power_role(struct smb_charger *chg,
 			if (rc < 0) {
 				smblib_err(chg, "Couldn't write to TM_IO_DTEST4_SEL rc=%d\n",
 					rc);
+				if (chg->oplus_18097)
+					return rc;
 			}
 		} else {
 			/* restore it back to 0xA5 */
@@ -1172,6 +1447,8 @@ static int __smblib_set_prop_typec_power_role(struct smb_charger *chg,
 			if (rc < 0) {
 				smblib_err(chg, "Couldn't write to TM_IO_DTEST4_SEL rc=%d\n",
 					rc);
+				if (chg->oplus_18097)
+					return rc;
 			}
 		}
 	}
@@ -1314,6 +1591,9 @@ static int smblib_chg_disable_vote_callback(struct votable *votable, void *data,
 		return rc;
 	}
 
+	if (chg_disable && chg->oplus_18097)
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
+
 	return 0;
 }
 
@@ -1326,16 +1606,14 @@ static int smblib_hvdcp_enable_vote_callback(struct votable *votable,
 	u8 val = HVDCP_AUTH_ALG_EN_CFG_BIT | HVDCP_EN_BIT;
 	u8 stat;
 
-	/* vote to enable/disable HW autonomous INOV */
-	vote(chg->hvdcp_hw_inov_dis_votable, client, !hvdcp_enable, 0);
-
-	/*
-	 * Disable the autonomous bit and auth bit for disabling hvdcp.
-	 * This ensures only qc 2.0 detection runs but no vbus
-	 * negotiation happens.
-	 */
-	if (!hvdcp_enable)
+	/* Detection alone still drives D+/D- on a dedicated charger. */
+	if (chg->hvdcp_detect_disabled)
+		val = 0;
+	else if (!hvdcp_enable)
 		val = HVDCP_EN_BIT;
+
+	vote(chg->hvdcp_hw_inov_dis_votable, client,
+	     !(val & HVDCP_AUTH_ALG_EN_CFG_BIT), 0);
 
 	rc = smblib_masked_write(chg, USBIN_OPTIONS_1_CFG_REG,
 				 HVDCP_EN_BIT | HVDCP_AUTH_ALG_EN_CFG_BIT,
@@ -1477,7 +1755,19 @@ static int smblib_disable_power_role_switch_callback(struct votable *votable,
 	} else {
 		pval.intval = disable ? POWER_SUPPLY_TYPEC_PR_SINK
 				      : POWER_SUPPLY_TYPEC_PR_DUAL;
-		rc = __smblib_set_prop_typec_power_role(chg, &pval);
+		/* Do not hand the port to the MCU while PM660 sources VBUS. */
+		if (chg->oplus_18097) {
+			mutex_lock(&chg->otg_oc_lock);
+			if (disable && chg->otg_en)
+				rc = -EBUSY;
+			else
+				rc = __smblib_set_prop_typec_power_role(chg, &pval);
+			if (!rc)
+				chg->oplus_role_locked = disable;
+			mutex_unlock(&chg->otg_oc_lock);
+		} else {
+			rc = __smblib_set_prop_typec_power_role(chg, &pval);
+		}
 	}
 
 	if (rc)
@@ -1697,6 +1987,10 @@ int smblib_vbus_regulator_enable(struct regulator_dev *rdev)
 	int rc = 0;
 
 	mutex_lock(&chg->otg_oc_lock);
+	if (chg->oplus_role_locked) {
+		rc = -EBUSY;
+		goto unlock;
+	}
 	if (chg->otg_en)
 		goto unlock;
 
@@ -1827,6 +2121,12 @@ int smblib_get_prop_batt_capacity(struct smb_charger *chg,
 		return 0;
 	}
 
+	if (chg->oplus_18097) {
+		val->intval = READ_ONCE(chg->oplus_ui_soc);
+		if (val->intval >= 0)
+			return 0;
+	}
+
 	if (chg->bms_psy)
 		rc = power_supply_get_property(chg->bms_psy,
 				POWER_SUPPLY_PROP_CAPACITY, val);
@@ -1931,6 +2231,44 @@ int smblib_get_prop_batt_status(struct smb_charger *chg,
 		val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
 
 	return 0;
+}
+
+/* Keep PMIC charge termination independent of the displayed SOC ramp. */
+int oplus_smb2_batt_status(struct power_supply *batt)
+{
+	struct smb_charger *chg = power_supply_get_drvdata(batt);
+	union power_supply_propval val;
+	int rc;
+
+	rc = smblib_get_prop_batt_status(chg, &val);
+	return rc < 0 ? rc : val.intval;
+}
+
+void oplus_smb2_set_ui(struct power_supply *batt, int capacity, int status)
+{
+	struct smb_charger *chg = power_supply_get_drvdata(batt);
+
+	WRITE_ONCE(chg->oplus_ui_soc, capacity);
+	WRITE_ONCE(chg->oplus_status, status);
+}
+
+void oplus_smb2_set_vooc_session(struct power_supply *batt, bool online)
+{
+	struct smb_charger *chg = power_supply_get_drvdata(batt);
+
+	if (READ_ONCE(chg->oplus_vooc_online) == online)
+		return;
+
+	/* Finish restoring hardware AICL before the MCU takes the input. */
+	mutex_lock(&chg->oplus_icl_lock);
+	WRITE_ONCE(chg->oplus_vooc_online, online);
+	WRITE_ONCE(chg->oplus_icl_ua, 0);
+	mutex_unlock(&chg->oplus_icl_lock);
+	/* A failed handshake can return to the PMIC without starting FFC. */
+	if (!online && chg->real_charger_type == POWER_SUPPLY_TYPE_USB_DCP &&
+	    oplus_boost_back(chg))
+		vote(chg->usb_icl_votable, BOOST_BACK_VOTER, false, 0);
+	power_supply_changed(chg->usb_psy);
 }
 
 int smblib_get_prop_batt_charge_type(struct smb_charger *chg,
@@ -2115,6 +2453,9 @@ int smblib_set_prop_input_suspend(struct smb_charger *chg,
 		return rc;
 	}
 
+	if (chg->oplus_18097 && val->intval)
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
+
 	rc = vote(chg->dc_suspend_votable, USER_VOTER, (bool)val->intval, 0);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't vote to %s DC rc=%d\n",
@@ -2276,6 +2617,12 @@ int smblib_dp_dm(struct smb_charger *chg, int val)
 {
 	int target_icl_ua, rc = 0;
 	union power_supply_propval pval;
+
+	if (chg->oplus_18097 && (val == POWER_SUPPLY_DP_DM_DP_PULSE ||
+				 val == POWER_SUPPLY_DP_DM_DM_PULSE ||
+				 val == POWER_SUPPLY_DP_DM_FORCE_9V ||
+				 val == POWER_SUPPLY_DP_DM_FORCE_12V))
+		return -EOPNOTSUPP;
 
 	switch (val) {
 	case POWER_SUPPLY_DP_DM_DP_PULSE:
@@ -2487,6 +2834,11 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 int smblib_get_prop_usb_voltage_max(struct smb_charger *chg,
 				    union power_supply_propval *val)
 {
+	if (chg->oplus_18097) {
+		val->intval = MICRO_5V;
+		return 0;
+	}
+
 	switch (chg->real_charger_type) {
 	case POWER_SUPPLY_TYPE_USB_HVDCP:
 	case POWER_SUPPLY_TYPE_USB_HVDCP_3:
@@ -2509,6 +2861,11 @@ int smblib_get_prop_usb_voltage_max(struct smb_charger *chg,
 int smblib_get_prop_usb_voltage_max_design(struct smb_charger *chg,
 					union power_supply_propval *val)
 {
+	if (chg->oplus_18097) {
+		val->intval = MICRO_5V;
+		return 0;
+	}
+
 	switch (chg->real_charger_type) {
 	case POWER_SUPPLY_TYPE_USB_HVDCP:
 	case POWER_SUPPLY_TYPE_USB_HVDCP_3:
@@ -2529,6 +2886,8 @@ int smblib_get_prop_usb_voltage_max_design(struct smb_charger *chg,
 int smblib_get_prop_usb_voltage_now(struct smb_charger *chg,
 				    union power_supply_propval *val)
 {
+	int rc;
+
 	if (!chg->iio.usbin_v_chan ||
 		PTR_ERR(chg->iio.usbin_v_chan) == -EPROBE_DEFER)
 		chg->iio.usbin_v_chan = iio_channel_get(chg->dev, "usbin_v");
@@ -2536,7 +2895,10 @@ int smblib_get_prop_usb_voltage_now(struct smb_charger *chg,
 	if (IS_ERR(chg->iio.usbin_v_chan))
 		return PTR_ERR(chg->iio.usbin_v_chan);
 
-	return iio_read_channel_processed(chg->iio.usbin_v_chan, &val->intval);
+	rc = iio_read_channel_processed(chg->iio.usbin_v_chan, &val->intval);
+	if (rc >= 0 && chg->oplus_18097 && val->intval < 2000000)
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
+	return rc;
 }
 
 int smblib_get_prop_usb_current_now(struct smb_charger *chg,
@@ -2797,6 +3159,10 @@ static int get_rp_based_dcp_current(struct smb_charger *chg, int typec_mode)
 {
 	int rp_ua;
 
+	if (chg->oplus_18097 && chg->dcp_icl_ua > 0 &&
+	    is_client_vote_enabled(chg->usb_icl_votable, DCP_VOTER))
+		return chg->dcp_icl_ua;
+
 	switch (typec_mode) {
 	case POWER_SUPPLY_TYPEC_SOURCE_HIGH:
 		rp_ua = TYPEC_HIGH_CURRENT_UA;
@@ -2960,6 +3326,9 @@ int smblib_set_prop_pd_voltage_min(struct smb_charger *chg,
 {
 	int rc, min_uv;
 
+	if (chg->oplus_18097 && val->intval != MICRO_5V)
+		return -EINVAL;
+
 	min_uv = min(val->intval, chg->voltage_max_uv);
 	rc = smblib_set_usb_pd_allowed_voltage(chg, min_uv,
 					       chg->voltage_max_uv);
@@ -2978,6 +3347,9 @@ int smblib_set_prop_pd_voltage_max(struct smb_charger *chg,
 				    const union power_supply_propval *val)
 {
 	int rc, max_uv;
+
+	if (chg->oplus_18097 && val->intval != MICRO_5V)
+		return -EINVAL;
 
 	max_uv = max(val->intval, chg->voltage_min_uv);
 	rc = smblib_set_usb_pd_allowed_voltage(chg, chg->voltage_min_uv,
@@ -3000,6 +3372,8 @@ static int __smblib_set_prop_pd_active(struct smb_charger *chg, bool pd_active)
 
 	chg->pd_active = pd_active;
 	if (chg->pd_active) {
+		if (chg->oplus_18097)
+			WRITE_ONCE(chg->oplus_icl_ua, 0);
 		chg->real_charger_type = POWER_SUPPLY_TYPE_USB_PD;
 		vote(chg->apsd_disable_votable, PD_VOTER, true, 0);
 		vote(chg->pd_allowed_votable, PD_VOTER, true, 0);
@@ -3057,7 +3431,7 @@ static int __smblib_set_prop_pd_active(struct smb_charger *chg, bool pd_active)
 			return rc;
 		}
 
-		hvdcp = stat & QC_CHARGER_BIT;
+		hvdcp = !chg->hvdcp_detect_disabled && (stat & QC_CHARGER_BIT);
 		vote(chg->apsd_disable_votable, PD_VOTER, false, 0);
 		vote(chg->pd_allowed_votable, PD_VOTER, false, 0);
 		vote(chg->usb_irq_enable_votable, PD_VOTER, false, 0);
@@ -3299,8 +3673,12 @@ static int smblib_recover_from_soft_jeita(struct smb_charger *chg)
 						rc);
 			return rc;
 		}
-		rc = smblib_write(chg, CHARGING_ENABLE_CMD_REG,
-						CHARGING_ENABLE_CMD_BIT);
+		/* Keep VOOC and external battery protection votes in force. */
+		if (chg->oplus_18097)
+			rc = rerun_election(chg->chg_disable_votable);
+		else
+			rc = smblib_write(chg, CHARGING_ENABLE_CMD_REG,
+					  CHARGING_ENABLE_CMD_BIT);
 		if (rc < 0) {
 			smblib_err(chg, "Couldn't enable charging rc=%d\n",
 						rc);
@@ -3651,6 +4029,9 @@ void smblib_usb_plugin_hard_reset_locked(struct smb_charger *chg)
 							true, 1500000);
 
 		smblib_cc2_sink_removal_enter(chg);
+		if (chg->oplus_18097)
+			WRITE_ONCE(chg->oplus_icl_ua, 0);
+
 		if (chg->wa_flags & BOOST_BACK_WA) {
 			data = chg->irq_info[SWITCH_POWER_OK_IRQ].irq_data;
 			if (data) {
@@ -3695,6 +4076,7 @@ void smblib_usb_plugin_locked(struct smb_charger *chg)
 			return;
 		}
 
+		oplus_icl_rearm(chg);
 		rc = smblib_request_dpdm(chg, true);
 		if (rc < 0)
 			smblib_err(chg, "Couldn't to enable DPDM rc=%d\n", rc);
@@ -3716,6 +4098,9 @@ void smblib_usb_plugin_locked(struct smb_charger *chg)
 			chg->fake_usb_insertion = false;
 			return;
 		}
+
+		if (chg->oplus_18097)
+			WRITE_ONCE(chg->oplus_icl_ua, 0);
 
 		if (chg->wa_flags & BOOST_BACK_WA) {
 			data = chg->irq_info[SWITCH_POWER_OK_IRQ].irq_data;
@@ -4067,14 +4452,45 @@ static void smblib_notify_usb_host(struct smb_charger *chg, bool enable)
 static void smblib_handle_apsd_done(struct smb_charger *chg, bool rising)
 {
 	const struct apsd_result *apsd_result;
+	bool software_icl;
+	int rc;
 
 	if (!rising)
 		return;
 
 	apsd_result = smblib_update_usb_type(chg);
+	software_icl = IS_ENABLED(CONFIG_OPLUS_CHARGER) && chg->oplus_18097 &&
+		       !chg->pd_active &&
+		       (apsd_result->pst == POWER_SUPPLY_TYPE_USB_DCP ||
+			apsd_result->pst == POWER_SUPPLY_TYPE_USB_CDP);
+
+	/* Start at 500 mA before releasing the legacy cable vote. */
+	if (software_icl &&
+	    !is_client_vote_enabled(chg->usb_icl_votable, DCP_VOTER)) {
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
+		rc = vote(chg->usb_icl_votable, DCP_VOTER, true, USBIN_500MA);
+		if (rc < 0)
+			smblib_err(chg, "Initial USB ICL failed: %d\n", rc);
+	}
 
 	if (!chg->typec_legacy_valid)
 		smblib_force_legacy_icl(chg, apsd_result->pst);
+
+	if (chg->oplus_18097 && !software_icl)
+		vote(chg->usb_icl_votable, DCP_VOTER, false, 0);
+
+	smblib_dbg(chg, PR_INTERRUPT, "IRQ: apsd-done rising; %s detected\n",
+		   apsd_result->name);
+
+	/* Without a QC timeout, finish DCP detection at APSD completion. */
+	if (chg->hvdcp_detect_disabled && (apsd_result->bit & DCP_CHARGER_BIT)) {
+		vote(chg->pd_disallowed_votable_indirect, HVDCP_TIMEOUT_VOTER,
+		     false, 0);
+		if (!software_icl && (!chg->oplus_18097 || !chg->pd_active))
+			vote(chg->usb_icl_votable, DCP_VOTER,
+			     chg->dcp_icl_ua != -EINVAL, chg->dcp_icl_ua);
+		return;
+	}
 
 	switch (apsd_result->bit) {
 	case SDP_CHARGER_BIT:
@@ -4100,9 +4516,6 @@ static void smblib_handle_apsd_done(struct smb_charger *chg, bool rising)
 	default:
 		break;
 	}
-
-	smblib_dbg(chg, PR_INTERRUPT, "IRQ: apsd-done rising; %s detected\n",
-		   apsd_result->name);
 }
 
 irqreturn_t smblib_handle_usb_source_change(int irq, void *data)
@@ -4137,15 +4550,15 @@ irqreturn_t smblib_handle_usb_source_change(int irq, void *data)
 	smblib_handle_apsd_done(chg,
 		(bool)(stat & APSD_DTC_STATUS_DONE_BIT));
 
-	smblib_handle_hvdcp_detect_done(chg,
-		(bool)(stat & QC_CHARGER_BIT));
+	if (!chg->hvdcp_detect_disabled) {
+		bool qc = stat & QC_CHARGER_BIT;
+		bool timeout = stat & HVDCP_CHECK_TIMEOUT_BIT;
+		bool auth = stat & QC_AUTH_DONE_STATUS_BIT;
 
-	smblib_handle_hvdcp_check_timeout(chg,
-		(bool)(stat & HVDCP_CHECK_TIMEOUT_BIT),
-		(bool)(stat & QC_CHARGER_BIT));
-
-	smblib_handle_hvdcp_3p0_auth_done(chg,
-		(bool)(stat & QC_AUTH_DONE_STATUS_BIT));
+		smblib_handle_hvdcp_detect_done(chg, qc);
+		smblib_handle_hvdcp_check_timeout(chg, timeout, qc);
+		smblib_handle_hvdcp_3p0_auth_done(chg, auth);
+	}
 
 	smblib_handle_sdp_enumeration_done(chg,
 		(bool)(stat & ENUMERATION_DONE_BIT));
@@ -4386,6 +4799,8 @@ static void smblib_handle_typec_removal(struct smb_charger *chg)
 
 	cancel_delayed_work_sync(&chg->pl_enable_work);
 	cancel_delayed_work_sync(&chg->hvdcp_detect_work);
+	if (chg->oplus_18097)
+		WRITE_ONCE(chg->oplus_icl_ua, 0);
 
 	/* reset input current limit voters */
 	vote(chg->usb_icl_votable, LEGACY_UNKNOWN_VOTER, true, 100000);
@@ -4505,8 +4920,9 @@ static void smblib_handle_typec_removal(struct smb_charger *chg)
 	if (rc < 0)
 		smblib_err(chg, "Couldn't enable HW cc_out rc=%d\n", rc);
 
-	/* restore crude sensor if PM660/PMI8998 */
-	if (chg->wa_flags & TYPEC_PBS_WA_BIT) {
+	/* The role callback restores PBS when the VOOC sink vote is lifted. */
+	if ((chg->wa_flags & TYPEC_PBS_WA_BIT) &&
+	    !(chg->oplus_18097 && get_effective_result(chg->disable_power_role_switch))) {
 		rc = smblib_write(chg, TM_IO_DTEST4_SEL, 0xA5);
 		if (rc < 0)
 			smblib_err(chg, "Couldn't restore crude sensor rc=%d\n",
@@ -4558,6 +4974,7 @@ static void smblib_handle_typec_insertion(struct smb_charger *chg)
 	if (chg->typec_status[3] & UFP_DFP_MODE_STATUS_BIT) {
 		typec_sink_insertion(chg);
 	} else {
+		oplus_icl_rearm(chg);
 		rc = smblib_request_dpdm(chg, true);
 		if (rc < 0)
 			smblib_err(chg, "Couldn't to enable DPDM rc=%d\n", rc);
@@ -4762,14 +5179,21 @@ irqreturn_t smblib_handle_switcher_power_ok(int irq, void *data)
 		return IRQ_HANDLED;
 
 	if (is_storming(&irq_data->storm_data)) {
-		/* This could be a weak charger reduce ICL */
-		if (!is_client_vote_enabled(chg->usb_icl_votable,
-						WEAK_CHARGER_VOTER)) {
+		struct votable *icl = chg->usb_icl_votable;
+		int type = chg->real_charger_type;
+		bool oplus = IS_ENABLED(CONFIG_OPLUS_CHARGER) &&
+			     chg->oplus_18097 && !chg->pd_active;
+
+		if (oplus && (type == POWER_SUPPLY_TYPE_USB ||
+			      type == POWER_SUPPLY_TYPE_USB_CDP))
+			return IRQ_HANDLED;
+
+		/* The 18097 policy goes straight to reverse boost protection. */
+		if (!oplus && !is_client_vote_enabled(icl, WEAK_CHARGER_VOTER)) {
 			smblib_err(chg,
 				"Weak charger detected: voting %dmA ICL\n",
 				*chg->weak_chg_icl_ua / 1000);
-			vote(chg->usb_icl_votable, WEAK_CHARGER_VOTER,
-					true, *chg->weak_chg_icl_ua);
+			vote(icl, WEAK_CHARGER_VOTER, true, *chg->weak_chg_icl_ua);
 			/*
 			 * reset storm data and set the storm threshold
 			 * to 3 for reverse boost detection.
@@ -4778,7 +5202,17 @@ irqreturn_t smblib_handle_switcher_power_ok(int irq, void *data)
 		} else {
 			smblib_err(chg,
 				"Reverse boost detected: voting 0mA to suspend input\n");
-			vote(chg->usb_icl_votable, BOOST_BACK_VOTER, true, 0);
+			vote(icl, BOOST_BACK_VOTER, true, 0);
+			/*
+			 * 18097 DCP AICL backs off and releases this vote.
+			 * Keep USBIN suspended while the MCU owns the pack.
+			 */
+			if (oplus && type == POWER_SUPPLY_TYPE_USB_DCP &&
+			    is_client_vote_enabled(icl, DCP_VOTER) &&
+			    (READ_ONCE(chg->oplus_icl_ua) ||
+			     READ_ONCE(chg->oplus_vooc_online)))
+				return IRQ_HANDLED;
+
 			vote(chg->awake_votable, BOOST_BACK_VOTER, true, 0);
 			/*
 			 * Remove the boost-back vote after a delay, to avoid
@@ -5452,6 +5886,7 @@ int smblib_init(struct smb_charger *chg)
 	mutex_init(&chg->write_lock);
 	mutex_init(&chg->otg_oc_lock);
 	mutex_init(&chg->vconn_oc_lock);
+	mutex_init(&chg->oplus_icl_lock);
 	INIT_WORK(&chg->bms_update_work, bms_update_work);
 	INIT_WORK(&chg->pl_update_work, pl_update_work);
 	INIT_WORK(&chg->rdstd_cc2_detach_work, rdstd_cc2_detach_work);

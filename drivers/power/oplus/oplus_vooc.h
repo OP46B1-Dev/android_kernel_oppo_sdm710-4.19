@@ -44,6 +44,7 @@ void oplus_soc_update(struct oplus_soc *soc, const struct oplus_pack *pack,
 		      int status, bool online, bool ramp_full);
 void oplus_smb2_aicl(struct power_supply *batt, int vbat_uv, int screen_ua);
 int oplus_smb2_batt_status(struct power_supply *batt);
+void oplus_smb2_set_vooc_session(struct power_supply *batt, bool online);
 void oplus_smb2_set_ui(struct power_supply *batt, int capacity, int status);
 void oplus_short_read(struct i2c_client *client, struct oplus_short_ic *ic);
 int oplus_short_register(struct i2c_client *client);

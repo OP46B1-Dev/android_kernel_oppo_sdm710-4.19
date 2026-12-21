@@ -6,6 +6,7 @@
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/module.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/power_supply.h>
@@ -20,6 +21,7 @@
 #include "smb-lib.h"
 #include "storm-watch.h"
 #include <linux/pmic-voter.h>
+#include <soc/oplus/system/boot_mode.h>
 
 #define SMB2_DEFAULT_WPWR_UW	8000000
 
@@ -170,6 +172,11 @@ struct smb2 {
 	struct dentry		*dfs_root;
 	struct smb_dt_props	dt;
 	bool			bad_part;
+	u8			iterm;
+	bool			ship_armed;
+	struct pinctrl		*pinctrl;
+	struct pinctrl_state	*ship_idle;
+	struct pinctrl_state	*ship_active;
 };
 
 static int __debug_mask;
@@ -254,6 +261,36 @@ ATTRIBUTE_GROUPS(smb2);
 #define BITE_WDOG_TIMEOUT_8S		0x3
 #define BARK_WDOG_TIMEOUT_MASK		GENMASK(3, 2)
 #define BARK_WDOG_TIMEOUT_SHIFT		2
+
+static int smb2_parse_18097(struct smb2 *chip)
+{
+	struct device *dev = chip->chg.dev;
+	struct device_node *battery;
+	u32 ua;
+	int ret;
+
+	battery = of_parse_phandle(dev->of_node, "monitored-battery", 0);
+	if (!battery)
+		return -EINVAL;
+	ret = of_property_read_u32(battery, "charge-term-current-microamp", &ua);
+	of_node_put(battery);
+	if (ret)
+		return ret;
+	if (!ua || ua % 50000 ||
+	    ua / 50000 > TCCC_CHARGE_CURRENT_TERMINATION_SETTING_MASK)
+		return -EINVAL;
+	chip->iterm = ua / 50000;
+
+	chip->pinctrl = devm_pinctrl_get(dev);
+	if (IS_ERR(chip->pinctrl))
+		return PTR_ERR(chip->pinctrl);
+	chip->ship_idle = pinctrl_lookup_state(chip->pinctrl, PINCTRL_STATE_DEFAULT);
+	if (IS_ERR(chip->ship_idle))
+		return PTR_ERR(chip->ship_idle);
+	chip->ship_active = pinctrl_lookup_state(chip->pinctrl, "ship-active");
+	return PTR_ERR_OR_ZERO(chip->ship_active);
+}
+
 static int smb2_parse_dt(struct smb2 *chip)
 {
 	struct smb_charger *chg = &chip->chg;
@@ -358,8 +395,17 @@ static int smb2_parse_dt(struct smb2 *chip)
 		return -EINVAL;
 	}
 
-	chip->dt.hvdcp_disable = of_property_read_bool(node,
-						"qcom,hvdcp-disable");
+	chg->oplus_18097 = chg->chg_param.smb_version == PM660_SUBTYPE &&
+		of_device_is_compatible(node, "oplus,pm660-charger-18097");
+	if (chg->oplus_18097) {
+		rc = smb2_parse_18097(chip);
+		if (rc)
+			return rc;
+	}
+	chg->hvdcp_detect_disabled = chg->oplus_18097 ||
+			of_property_read_bool(node, "qcom,disable-hvdcp-detection");
+	chip->dt.hvdcp_disable = chg->hvdcp_detect_disabled ||
+			of_property_read_bool(node, "qcom,hvdcp-disable");
 
 	of_property_read_u32(node, "qcom,chg-inhibit-threshold-mv",
 				&chip->dt.chg_inhibit_thr_mv);
@@ -431,6 +477,41 @@ static enum power_supply_property smb2_usb_props[] = {
 	POWER_SUPPLY_PROP_MOISTURE_DETECTED,
 };
 
+/* The external charger bypasses the SMB2 charge path during VOOC. */
+static bool smb2_direct_charging(struct smb_charger *chg)
+{
+	union power_supply_propval val;
+
+	if (!IS_ENABLED(CONFIG_OPLUS_CHARGER) || chg->pd_active ||
+	    chg->real_charger_type != POWER_SUPPLY_TYPE_USB_DCP ||
+	    get_client_vote_locked(chg->usb_icl_votable, USER_VOTER) == 0 ||
+	    smblib_get_prop_from_bms(chg, POWER_SUPPLY_PROP_STATUS, &val) ||
+	    val.intval != POWER_SUPPLY_STATUS_CHARGING)
+		return false;
+
+	return !smblib_get_prop_usb_present(chg, &val) && val.intval;
+}
+
+/* USBIN power-good can drop before the MCU starts supplying the pack. */
+static bool smb2_oplus_ac_online(struct smb_charger *chg)
+{
+	union power_supply_propval val;
+
+	if (!IS_ENABLED(CONFIG_OPLUS_CHARGER) || !chg->oplus_18097 ||
+	    chg->pd_active || chg->pr_swap_in_progress || chg->otg_present ||
+	    get_client_vote_locked(chg->usb_icl_votable, USER_VOTER) == 0)
+		return false;
+
+	/* Keep the session online while the adapter resets after NORMAL_FULL. */
+	if (chg->real_charger_type == POWER_SUPPLY_TYPE_UNKNOWN)
+		return READ_ONCE(chg->oplus_vooc_online);
+	if (chg->real_charger_type != POWER_SUPPLY_TYPE_USB_DCP)
+		return false;
+
+	return READ_ONCE(chg->oplus_vooc_online) ||
+		(!smblib_get_prop_usb_present(chg, &val) && val.intval);
+}
+
 static int smb2_usb_get_prop(struct power_supply *psy,
 		enum power_supply_property psp,
 		union power_supply_propval *val)
@@ -447,7 +528,14 @@ static int smb2_usb_get_prop(struct power_supply *psy,
 			rc = smblib_get_prop_usb_present(chg, val);
 		break;
 	case POWER_SUPPLY_PROP_ONLINE:
+		if (smb2_oplus_ac_online(chg)) {
+			val->intval = 1;
+			break;
+		}
 		rc = smblib_get_prop_usb_online(chg, val);
+		if (!rc && !val->intval && !chg->oplus_18097 &&
+		    smb2_direct_charging(chg))
+			val->intval = 1;
 		if (!val->intval)
 			break;
 
@@ -1080,10 +1168,28 @@ static int smb2_batt_get_prop(struct power_supply *psy,
 	struct smb_charger *chg = power_supply_get_drvdata(psy);
 	int rc = 0;
 	union power_supply_propval pval = {0, };
+	u8 stat;
 
 	switch (psp) {
+	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
+		/* The VOOC handoff needs the PMIC command, not a cached vote. */
+		if (!chg->oplus_18097)
+			return -EINVAL;
+		rc = smblib_read(chg, CHARGING_ENABLE_CMD_REG, &stat);
+		if (!rc)
+			val->intval = !!(stat & CHARGING_ENABLE_CMD_BIT);
+		return rc;
 	case POWER_SUPPLY_PROP_STATUS:
+		if (chg->oplus_18097) {
+			val->intval = READ_ONCE(chg->oplus_status);
+			if (val->intval != POWER_SUPPLY_STATUS_UNKNOWN)
+				break;
+		}
 		rc = smblib_get_prop_batt_status(chg, val);
+		if (!rc && (val->intval == POWER_SUPPLY_STATUS_NOT_CHARGING ||
+			    val->intval == POWER_SUPPLY_STATUS_DISCHARGING) &&
+		    smb2_direct_charging(chg))
+			val->intval = POWER_SUPPLY_STATUS_CHARGING;
 		break;
 	case POWER_SUPPLY_PROP_HEALTH:
 		rc = smblib_get_prop_batt_health(chg, val);
@@ -1231,8 +1337,9 @@ static int smb2_batt_set_prop(struct power_supply *psy,
 		vote(chg->pl_disable_votable, USER_VOTER, (bool)val->intval, 0);
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
-		chg->batt_profile_fv_uv = val->intval;
-		vote(chg->fv_votable, BATT_PROFILE_VOTER, true, val->intval);
+		rc = vote(chg->fv_votable, BATT_PROFILE_VOTER, true, val->intval);
+		if (!rc)
+			chg->batt_profile_fv_uv = val->intval;
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_QNOVO_ENABLE:
 		rc = smblib_set_prop_charge_qnovo_enable(chg, val);
@@ -1274,7 +1381,12 @@ static int smb2_batt_set_prop(struct power_supply *psy,
 			vote(chg->fcc_votable, FG_ESR_VOTER, false, 0);
 		break;
 	case POWER_SUPPLY_PROP_SET_SHIP_MODE:
-		/* Not in ship mode as long as the device is active */
+		if (chg->oplus_18097) {
+			struct smb2 *chip = container_of(chg, struct smb2, chg);
+
+			chip->ship_armed = !!val->intval;
+			break;
+		}
 		if (!val->intval)
 			break;
 		if (chg->pl.psy)
@@ -1622,6 +1734,91 @@ static int smb2_disable_typec(struct smb_charger *chg)
 	return rc;
 }
 
+static int smb2_init_18097(struct smb_charger *chg, u8 iterm)
+{
+	int rc;
+	u8 options;
+
+	chg->oplus_ui_soc = -EINVAL;
+
+	rc = smblib_write(chg, USBIN_ADAPTER_ALLOW_CFG_REG,
+			  USBIN_ADAPTER_ALLOW_5V);
+	if (rc < 0)
+		return rc;
+	chg->voltage_min_uv = 5000000;
+	chg->voltage_max_uv = 5000000;
+
+	/* Match the 18097 USB data contact detection interval. */
+	rc = smblib_masked_write(chg, USBIN_OPTIONS_2_CFG_REG,
+				 DCD_TIMEOUT_SEL_BIT, 0);
+	if (rc < 0)
+		return rc;
+
+	/* PM660 input and termination settings for the 18097 board. */
+	rc = smblib_masked_write(chg, BAT_UVLO_THRESHOLD_CFG_REG,
+				 BAT_UVLO_THRESHOLD_MASK, BAT_UVLO_THRESHOLD_MASK);
+	if (rc < 0)
+		return rc;
+	rc = smblib_masked_write(chg, USBIN_LOAD_CFG_REG, GENMASK(1, 0),
+				 GENMASK(1, 0));
+	if (rc < 0)
+		return rc;
+	rc = smblib_masked_write(chg, CHARGER_ENABLE_CFG_REG,
+				 CHG_ENB_TIMEOUT_SETTING_BIT, 0);
+	if (rc < 0)
+		return rc;
+	rc = smblib_masked_write(chg, CFG_REG, BIT(6), 0);
+	if (rc < 0)
+		return rc;
+
+	/* Hardware AICL remains enabled outside software input sweeps. */
+	options = USBIN_AICL_RERUN_EN_BIT | USBIN_AICL_EN_BIT |
+		  USBIN_HV_COLLAPSE_RESPONSE_BIT | USBIN_LV_COLLAPSE_RESPONSE_BIT;
+	rc = smblib_masked_write(chg, USBIN_AICL_OPTIONS_CFG_REG,
+				 SUSPEND_ON_COLLAPSE_USBIN_BIT | options, options);
+	if (rc < 0)
+		return rc;
+
+	/* Use the PM660 termination threshold with the external BQ27411. */
+	rc = smblib_masked_write(chg, FG_UPDATE_CFG_2_SEL_REG,
+				 IBT_LT_CHG_TERM_THRESH_SEL_BIT,
+				 IBT_LT_CHG_TERM_THRESH_SEL_BIT);
+	if (rc < 0)
+		return rc;
+	rc = smblib_masked_write(chg, CHGR_CFG2_REG, I_TERM_BIT, 0);
+	if (rc < 0)
+		return rc;
+
+	/* 200 mA, encoded in 50 mA steps. */
+	return smblib_masked_write(chg, TCCC_CHARGE_CURRENT_TERMINATION_CFG_REG,
+				  TCCC_CHARGE_CURRENT_TERMINATION_SETTING_MASK,
+				  iterm);
+}
+
+static int smb2_start_18097(struct smb_charger *chg)
+{
+	union power_supply_propval val;
+	int rc;
+
+	if (IS_ENABLED(CONFIG_OPLUS_PROJECTINFO)) {
+		int mode = get_boot_mode();
+
+		if (mode == MSM_BOOT_MODE__RF || mode == MSM_BOOT_MODE__WLAN)
+			return vote(chg->usb_icl_votable, "OPLUS_FTM", true, 0);
+	}
+
+	rc = smblib_get_prop_usb_present(chg, &val);
+	if (rc < 0 || !val.intval)
+		return rc;
+
+	/* Re-arm the charger on a cable boot, preserving other inhibits. */
+	rc = vote(chg->chg_disable_votable, "OPLUS_BOOT", true, 0);
+	if (rc < 0)
+		return rc;
+	msleep(100);
+	return vote(chg->chg_disable_votable, "OPLUS_BOOT", false, 0);
+}
+
 static int smb2_init_hw(struct smb2 *chip)
 {
 	struct smb_charger *chg = &chip->chg;
@@ -1630,6 +1827,12 @@ static int smb2_init_hw(struct smb2 *chip)
 
 	if (chip->dt.no_battery)
 		chg->fake_capacity = 50;
+
+	if (chg->oplus_18097) {
+		rc = smb2_init_18097(chg, chip->iterm);
+		if (rc < 0)
+			return rc;
+	}
 
 	if (chg->batt_profile_fcc_ua < 0)
 		smblib_get_charge_param(chg, &chg->param.fcc,
@@ -2559,6 +2762,12 @@ static int smb2_probe(struct platform_device *pdev)
 		goto cleanup;
 	}
 
+	if (chg->oplus_18097) {
+		rc = smb2_start_18097(chg);
+		if (rc < 0)
+			goto cleanup;
+	}
+
 	rc = smb2_determine_initial_status(chip);
 	if (rc < 0) {
 		pr_err("Couldn't determine initial status rc=%d\n",
@@ -2660,6 +2869,24 @@ static int smb2_remove(struct platform_device *pdev)
 	return 0;
 }
 
+/* The pack accepts five 3 ms pulses after an explicit ship-mode request. */
+static void smb2_enter_ship_mode(struct smb2 *chip)
+{
+	int i;
+
+	msleep(1000);
+	for (i = 0; i < 5; i++) {
+		if (pinctrl_select_state(chip->pinctrl, chip->ship_active))
+			break;
+		usleep_range(3000, 3100);
+		if (pinctrl_select_state(chip->pinctrl, chip->ship_idle))
+			break;
+		usleep_range(3000, 3100);
+	}
+	if (i != 5)
+		dev_err(chip->chg.dev, "ship mode pulse failed\n");
+}
+
 static void smb2_shutdown(struct platform_device *pdev)
 {
 	struct smb2 *chip = platform_get_drvdata(pdev);
@@ -2681,6 +2908,9 @@ static void smb2_shutdown(struct platform_device *pdev)
 	/* force enable APSD */
 	smblib_masked_write(chg, USBIN_OPTIONS_1_CFG_REG,
 				 AUTO_SRC_DETECT_BIT, AUTO_SRC_DETECT_BIT);
+
+	if (chip->ship_armed)
+		smb2_enter_ship_mode(chip);
 }
 
 static const struct of_device_id match_table[] = {
