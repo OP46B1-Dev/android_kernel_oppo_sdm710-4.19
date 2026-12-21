@@ -248,6 +248,7 @@ struct sde_crtc_misr_info {
  *                  commit-thread, not state-swap time which is earlier, so
  *                  safe to make decisions on during VBLANK on/off work
  * @ds_reconfig   : force reconfiguration of the destination scaler block
+ * @pcc_bypass    : temporarily suppress PCC without dropping its DRM property
  * @feature_list  : list of color processing features supported on a crtc
  * @active_list   : list of color processing features are active
  * @dirty_list    : list of color processing features are dirty
@@ -326,6 +327,7 @@ struct sde_crtc {
 	bool enabled;
 
 	bool ds_reconfig;
+	bool pcc_bypass;
 	struct list_head feature_list;
 	struct list_head active_list;
 	struct list_head dirty_list;

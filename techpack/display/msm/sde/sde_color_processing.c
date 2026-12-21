@@ -11,6 +11,7 @@
 #include <drm/msm_drm_pp.h>
 #include "sde_color_processing.h"
 #include "sde_kms.h"
+#include "sde_connector.h"
 #include "sde_crtc.h"
 #include "sde_hw_dspp.h"
 #include "sde_hw_lm.h"
@@ -239,13 +240,16 @@ static int set_dspp_pcc_feature(struct sde_hw_dspp *hw_dspp,
 				struct sde_hw_cp_cfg *hw_cfg,
 				struct sde_crtc *hw_crtc)
 {
-	int ret = 0;
-
 	if (!hw_dspp || !hw_dspp->ops.setup_pcc)
-		ret = -EINVAL;
-	else
-		hw_dspp->ops.setup_pcc(hw_dspp, hw_cfg);
-	return ret;
+		return -EINVAL;
+
+	/* Keep the latest userspace blob active for the first normal frame. */
+	if (hw_crtc->pcc_bypass) {
+		hw_cfg->payload = NULL;
+		hw_cfg->len = 0;
+	}
+	hw_dspp->ops.setup_pcc(hw_dspp, hw_cfg);
+	return 0;
 }
 
 static int set_dspp_igc_feature(struct sde_hw_dspp *hw_dspp,
@@ -1745,6 +1749,40 @@ static int sde_cp_crtc_set_pu_features(struct drm_crtc *crtc, bool *need_flush)
 	return 0;
 }
 
+static void sde_cp_update_pcc_bypass(struct sde_crtc *sde_crtc)
+{
+	struct sde_crtc_state *cs = to_sde_crtc_state(sde_crtc->base.state);
+	struct sde_cp_node *node;
+	bool bypass = false;
+	int i;
+
+	/* The DSI panel's power state changes later, at pre-kickoff. */
+	for (i = 0; i < cs->num_connectors; i++) {
+		struct drm_connector *conn = cs->connectors[i];
+		u64 lp;
+
+		if (conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+			continue;
+		lp = sde_connector_get_lp(conn);
+		bypass = cs->fingerprint_masked || lp == SDE_MODE_DPMS_LP1 ||
+			 lp == SDE_MODE_DPMS_LP2;
+		break;
+	}
+
+	if (bypass == sde_crtc->pcc_bypass)
+		return;
+
+	sde_crtc->pcc_bypass = bypass;
+	/* A new PCC request is already dirty and supersedes the old one. */
+	list_for_each_entry(node, &sde_crtc->active_list, active_list) {
+		if (node->feature != SDE_CP_CRTC_DSPP_PCC)
+			continue;
+		list_del_init(&node->active_list);
+		sde_cp_update_list(node, sde_crtc, true);
+		break;
+	}
+}
+
 void sde_cp_crtc_apply_properties(struct drm_crtc *crtc)
 {
 	struct sde_crtc *sde_crtc = NULL;
@@ -1791,6 +1829,9 @@ void sde_cp_crtc_apply_properties(struct drm_crtc *crtc)
 		set_dspp_flush = true;
 		set_lm_flush = true;
 	}
+
+	if (IS_ENABLED(CONFIG_MACH_OPLUS_OP46B1))
+		sde_cp_update_pcc_bypass(sde_crtc);
 
 	list_for_each_entry_safe(prop_node, n, &sde_crtc->dirty_list,
 			dirty_list) {
