@@ -191,13 +191,22 @@ void dsi_rect_intersect(const struct dsi_rect *r1,
 	}
 }
 
+/* A command-mode panel needs a new frame to change the mixer mask. */
+static bool dsi_display_has_fingerprint_dim(const struct dsi_backlight_config *bl)
+{
+	return !bl->in_aod && !bl->fingerprint_releasing &&
+		(bl->fingerprint_masked || bl->fingerprint_pending ||
+		 (READ_ONCE(bl->fingerprint_hbm) && READ_ONCE(bl->fingerprint_idle_hbm)));
+}
+
 int dsi_display_set_backlight(struct drm_connector *connector,
 		void *display, u32 bl_lvl)
 {
 	struct dsi_display *dsi_display = display;
 	struct dsi_panel *panel;
-	u32 bl_scale, bl_scale_sv;
+	u32 bl_scale, bl_scale_sv, old_level;
 	u64 bl_temp;
+	bool dim;
 	int rc = 0, clk_rc;
 
 	if (dsi_display == NULL || dsi_display->panel == NULL)
@@ -230,9 +239,13 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		goto error;
 	}
 
+	old_level = panel->bl_config.scaled_level;
+	dim = dsi_display_has_fingerprint_dim(&panel->bl_config);
 	rc = dsi_panel_set_backlight(panel, (u32)bl_temp);
 	if (rc)
 		DSI_ERR("unable to set backlight\n");
+	if (dim && old_level != panel->bl_config.scaled_level)
+		sysfs_notify(&dsi_display->pdev->dev.kobj, NULL, "fingerprint_refresh");
 
 	clk_rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
 			DSI_CORE_CLK, DSI_CLK_OFF);
@@ -5043,6 +5056,15 @@ static ssize_t panel_blank_show(struct device *dev,
 
 static DEVICE_ATTR_RO(panel_blank);
 
+/* POLLPRI signals a redraw. The next commit reads the latest panel state. */
+static ssize_t fingerprint_refresh_show(struct device *dev,
+					struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "0\n");
+}
+
+static DEVICE_ATTR_RO(fingerprint_refresh);
+
 /*
  * Estimate background brightness from the target DBV, before DC dimming
  * or the session mask. Freeze ALS compensation only for the bright spot
@@ -5170,6 +5192,7 @@ static ssize_t dsi_panel_control_store(struct device *dev,
 	struct dsi_panel *panel = display->panel;
 	struct dsi_backlight_config *bl = &panel->bl_config;
 	u32 value, old;
+	bool refresh = false;
 	int rc, clk_rc;
 
 	rc = kstrtouint(buf, 10, &value);
@@ -5180,13 +5203,14 @@ static ssize_t dsi_panel_control_store(struct device *dev,
 
 	/* Permission to dim an unpressed frame, never a panel command. */
 	if (attr == &dev_attr_fingerprint_idle_hbm) {
-		WRITE_ONCE(bl->fingerprint_idle_hbm, value);
+		if (xchg(&bl->fingerprint_idle_hbm, value) != value)
+			sysfs_notify(&dev->kobj, NULL, "fingerprint_refresh");
 		return count;
 	}
 
 	/* The panel lock can be held during HBM_ON's 34 ms delay. */
 	if (attr == &dev_attr_fingerprint_hbm && !value)
-		WRITE_ONCE(bl->fingerprint_hbm, false);
+		refresh = xchg(&bl->fingerprint_hbm, false);
 
 	mutex_lock(&panel->panel_lock);
 	old = dsi_panel_control_get(bl, attr);
@@ -5240,7 +5264,14 @@ static ssize_t dsi_panel_control_store(struct device *dev,
 	if (!rc)
 		rc = clk_rc;
 out:
+	if (attr == &dev_attr_fingerprint_hbm && old != READ_ONCE(bl->fingerprint_hbm))
+		refresh = true;
+	if (attr == &dev_attr_hbm && old != bl->sunlight_hbm &&
+	    dsi_display_has_fingerprint_dim(bl))
+		refresh = true;
 	mutex_unlock(&panel->panel_lock);
+	if (refresh)
+		sysfs_notify(&dev->kobj, NULL, "fingerprint_refresh");
 	return rc ? rc : count;
 }
 
@@ -5258,6 +5289,7 @@ static struct attribute *dsi_panel_attrs[] = {
 	&dev_attr_hbm.attr,
 	&dev_attr_fingerprint_hbm.attr,
 	&dev_attr_fingerprint_idle_hbm.attr,
+	&dev_attr_fingerprint_refresh.attr,
 	&dev_attr_dc.attr,
 	&dev_attr_color_mode.attr,
 	NULL,
