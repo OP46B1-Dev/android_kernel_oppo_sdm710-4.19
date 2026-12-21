@@ -851,6 +851,13 @@ static int pd_select_pdo(struct usbpd *pd, int pdo_pos, int uv, int ua)
 	u32 pdo = pd->received_pdos[pdo_pos - 1];
 
 	type = PD_SRC_PDO_TYPE(pdo);
+	/* A fixed-only sink must not request an unadvertised voltage. */
+	if (pd->pps_disabled && pd->num_sink_caps == 1 &&
+	    (type != PD_SRC_PDO_TYPE_FIXED ||
+	     PD_SRC_PDO_FIXED_VOLTAGE(pdo) !=
+	     PD_SRC_PDO_FIXED_VOLTAGE(pd->sink_caps[0])))
+		return -EINVAL;
+
 	if (type == PD_SRC_PDO_TYPE_FIXED) {
 		curr = max_current = PD_SRC_PDO_FIXED_MAX_CURR(pdo) * 10;
 
@@ -898,7 +905,9 @@ static int pd_eval_src_caps(struct usbpd *pd)
 	bool pps_found = false;
 	u32 first_pdo = pd->received_pdos[0];
 
-	if (PD_SRC_PDO_TYPE(first_pdo) != PD_SRC_PDO_TYPE_FIXED) {
+	/* Select vSafe5V before publishing the contract or enabling USB. */
+	if (PD_SRC_PDO_TYPE(first_pdo) != PD_SRC_PDO_TYPE_FIXED ||
+	    pd_select_pdo(pd, 1, 0, 0)) {
 		usbpd_err(&pd->dev, "First src_cap invalid %08x\n", first_pdo);
 		return -EINVAL;
 	}
@@ -932,9 +941,6 @@ static int pd_eval_src_caps(struct usbpd *pd)
 	/* First time connecting to a PD source and it supports USB data */
 	if (pd->peer_usb_comm && pd->current_dr == DR_UFP && !pd->pd_connected)
 		start_usb_peripheral(pd);
-
-	/* Select the first PDO (vSafe5V) immediately. */
-	pd_select_pdo(pd, 1, 0, 0);
 
 	return 0;
 }
