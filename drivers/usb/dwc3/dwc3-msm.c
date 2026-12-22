@@ -28,6 +28,7 @@
 #include <linux/usb/ch9.h>
 #include <linux/usb/gadget.h>
 #include <linux/usb/of.h>
+#include <linux/usb/dwc3-msm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/regulator/driver.h>
 #include <linux/pm_wakeup.h>
@@ -292,6 +293,8 @@ struct dwc3_msm {
 
 	/* VBUS regulator for host mode */
 	struct regulator	*vbus_reg;
+	bool			typec_controls_vbus;
+	bool			host_blocked;
 	int			vbus_retry_count;
 	bool			resume_pending;
 	atomic_t                pm_suspended;
@@ -2927,7 +2930,7 @@ static void dwc3_ext_event_notify(struct dwc3_msm *mdwc)
 	/* Flush processing any pending events before handling new ones */
 	flush_delayed_work(&mdwc->sm_work);
 
-	if (mdwc->id_state == DWC3_ID_FLOAT) {
+	if (mdwc->id_state == DWC3_ID_FLOAT || READ_ONCE(mdwc->host_blocked)) {
 		dev_dbg(mdwc->dev, "XCVR: ID set\n");
 		set_bit(ID, &mdwc->inputs);
 	} else {
@@ -3305,6 +3308,30 @@ static int dwc3_msm_get_clk_gdsc(struct dwc3_msm *mdwc)
 	return 0;
 }
 
+/*
+ * Keep the cable ID from extcon while the charger owns D+/D-. Only
+ * the effective ID presented to the dual-role state machine floats.
+ */
+int dwc3_msm_block_host(struct device *dev, bool block)
+{
+	struct dwc3_msm *mdwc = dev_get_drvdata(dev);
+
+	WRITE_ONCE(mdwc->host_blocked, block);
+	if (block) {
+		/* Drain the previous cable's disconnect before switching D+/D-. */
+		flush_work(&mdwc->resume_work);
+		flush_delayed_work(&mdwc->sm_work);
+		if (mdwc->in_host_mode || !test_bit(ID, &mdwc->inputs) ||
+		    mdwc->id_state == DWC3_ID_GROUND)
+			return -EBUSY;
+	} else if (mdwc->id_state == DWC3_ID_GROUND) {
+		queue_work(mdwc->dwc3_wq, &mdwc->resume_work);
+	}
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(dwc3_msm_block_host);
+
 static int dwc3_msm_id_notifier(struct notifier_block *nb,
 	unsigned long event, void *ptr)
 {
@@ -3335,7 +3362,8 @@ static int dwc3_msm_id_notifier(struct notifier_block *nb,
 
 	mdwc->id_state = id;
 	dbg_event(0xFF, "id_state", mdwc->id_state);
-	queue_work(mdwc->dwc3_wq, &mdwc->resume_work);
+	if (!event || !READ_ONCE(mdwc->host_blocked))
+		queue_work(mdwc->dwc3_wq, &mdwc->resume_work);
 
 	return NOTIFY_DONE;
 }
@@ -3547,6 +3575,8 @@ static ssize_t mode_store(struct device *dev, struct device_attribute *attr,
 		mdwc->vbus_active = true;
 		mdwc->id_state = DWC3_ID_FLOAT;
 	} else if (sysfs_streq(buf, "host")) {
+		if (READ_ONCE(mdwc->host_blocked))
+			return -EBUSY;
 		mdwc->vbus_active = false;
 		mdwc->id_state = DWC3_ID_GROUND;
 	} else {
@@ -3935,6 +3965,10 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 			return -EINVAL;
 		}
 	}
+
+	mdwc->typec_controls_vbus = of_machine_is_compatible("oppo,reno") &&
+		of_property_read_bool(node, "qcom,no-vbus-vote-with-type-C") &&
+		!of_property_read_bool(node, "qcom,connector-type-uAB");
 
 	mdwc->use_pdc_interrupts = of_property_read_bool(node,
 				"qcom,use-pdc-interrupts");
@@ -4338,7 +4372,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 	 * IS_ERR: regulator could not be obtained, so skip using it
 	 * Valid pointer otherwise
 	 */
-	if (!mdwc->vbus_reg) {
+	if (!mdwc->typec_controls_vbus && !mdwc->vbus_reg) {
 		mdwc->vbus_reg = devm_regulator_get_optional(mdwc->dev,
 					"vbus_dwc3");
 		if (PTR_ERR(mdwc->vbus_reg) == -EPROBE_DEFER) {

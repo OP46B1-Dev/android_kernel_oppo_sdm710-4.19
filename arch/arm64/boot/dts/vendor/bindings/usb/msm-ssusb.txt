@@ -45,6 +45,9 @@ Optional properties :
 - qcom,charging-disabled: If present then battery charging using USB
   is disabled.
 - vbus_dwc3-supply: phandle to the 5V VBUS supply regulator used for host mode.
+- qcom,no-vbus-vote-with-type-C: The Type-C port controller manages VBUS.
+  The USB host controller must leave the regulator to the port controller.
+- qcom,connector-type-uAB: The connector is Micro-AB and uses host VBUS.
 - USB3_GDSC-supply : phandle to the globally distributed switch controller
   regulator node to the USB controller.
 - qcom,gdsc-collapse-in-host-suspend: GDSC regulator will not be turned off by
